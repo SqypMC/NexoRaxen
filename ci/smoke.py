@@ -356,6 +356,8 @@ try:
             else:
                 print("[bot]", line, flush=True)
         assert bot.wait(30) == 0, "bot test failed"
+        wait_for("<Tester> hello [\ue000-\uf8ff]", 10)
+        print("CHAT EMOJI OK", flush=True)
 finally:
     if server.poll() is None:
         send("stop")
