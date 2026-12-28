@@ -65,9 +65,7 @@ async function main () {
 
   bot.chat('hello :nrsmile:')
   await sleep(2000)
-  const echo = messages.find(m => m.includes('hello'))
-  if (!echo || echo.includes(':nrsmile:') || !/[\uE000-\uF8FF]/.test(echo)) fail('emoji not replaced: ' + echo)
-  console.log('chat emoji replaced')
+  // mineflayer prints the original signed text, so smoke.py checks the replaced message in the server log
   console.log('BOT OK')
   process.exit(0)
 }
