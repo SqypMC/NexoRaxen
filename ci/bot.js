@@ -43,6 +43,8 @@ async function main () {
   if (drops <= before) fail('custom block dropped nothing')
   console.log('custom block broken and dropped')
 
+  console.log('inventory before chair', JSON.stringify(bot.inventory.items().map(i => [i.name, i.count])), 'pos', String(bot.entity.position))
+  cmd('clear Tester'); await sleep(1500)
   cmd('nr give Tester chair 1'); await sleep(2000)
   item = bot.inventory.items()[0]
   if (!item) fail('no furniture item received')
