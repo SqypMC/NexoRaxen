@@ -1,0 +1,12 @@
+pack:
+  description: "NexoRaxen"
+  # Port of the built-in web server that hands the pack to players. Open it in your firewall.
+  port: 8163
+  # Leave empty to use the address the player typed to join. Set it if that does not work,
+  # for example "http://203.0.113.10:8163". Changing the port needs a restart.
+  public-url: ""
+  send-on-join: true
+  required: false
+  prompt: "<gray>This server uses a custom resource pack."
+# Also read plugins/Nexo, plugins/Oraxen and plugins/ItemsAdder when those plugins are not installed.
+import-existing-folders: true
