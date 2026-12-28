@@ -10,6 +10,7 @@ public class CheckMeta {
     public static void main(String[] args) throws Exception {
         try {
             Class.forName("net.minecraft.SharedConstants").getMethod("tryDetectVersion").invoke(null);
+            Class.forName("net.minecraft.server.Bootstrap").getMethod("bootStrap").invoke(null);
         } catch (Exception ignored) {
             // older versions
         }
