@@ -51,7 +51,9 @@ async function main () {
   await bot.equip(item, 'hand')
   const ground2 = bot.blockAt(bot.entity.position.offset(-2, -1, 0))
   await bot.activateBlock(ground2, new Vec3(0, 1, 0))
-  await sleep(2000)
+  await sleep(4000)
+  console.log('after furniture click: held', bot.heldItem && bot.heldItem.name, 'target', bot.blockAt(ground2.position.offset(0, 1, 0)).name,
+    'ground', ground2.name, 'entities', JSON.stringify(Object.values(bot.entities).map(e => e.name)))
   const hitbox = Object.values(bot.entities).find(e => e.name === 'interaction')
   if (!hitbox || !Object.values(bot.entities).some(e => e.name === 'item_display')) fail('furniture did not spawn')
   console.log('furniture placed')
