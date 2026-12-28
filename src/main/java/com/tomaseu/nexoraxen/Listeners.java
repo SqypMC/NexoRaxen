@@ -185,7 +185,8 @@ final class Listeners implements Listener {
         }
     }
 
-    @EventHandler(ignoreCancelled = true)
+    // Not ignoreCancelled: Paper reports attacks on Interaction entities as already cancelled.
+    @EventHandler
     public void onAttack(PrePlayerAttackEntityEvent e) {
         if (!(e.getAttacked() instanceof Interaction hitbox)) return;
         String key = hitbox.getPersistentDataContainer().get(plugin.furnitureKey, PersistentDataType.STRING);
