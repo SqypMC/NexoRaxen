@@ -1,0 +1,370 @@
+"""Boots a real Paper or Folia server with NexoRaxen and fixtures from all three formats."""
+import io, json, os, re, shutil, struct, subprocess, sys, threading, time, urllib.request, zipfile, zlib, glob
+
+project, version = sys.argv[1], sys.argv[2]
+run_bot = len(sys.argv) > 3 and sys.argv[3] == "true"
+UA = {"User-Agent": "NexoRaxen-CI/1.0 (https://github.com/SqypMC/NexoRaxen)"}
+ROOT = os.getcwd()
+RUN = os.path.join(ROOT, "run")
+
+
+def get(url):
+    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=180).read()
+
+
+def download_server():
+    api = f"https://fill.papermc.io/v3/projects/{project}"
+    if version == "latest":
+        found = [v for group in json.loads(get(api))["versions"].values() for v in group
+                 if re.fullmatch(r"\d+(\.\d+)+", v)]
+        candidates = sorted(found, key=lambda v: tuple(map(int, v.split("."))), reverse=True)
+    else:
+        candidates = [version]
+    for v in candidates:
+        try:
+            build = json.loads(get(f"{api}/versions/{v}/builds/latest"))
+            url = build["downloads"]["server:default"]["url"]
+            print(f"SERVER {project} {v} build {build['id']} channel {build.get('channel')}", flush=True)
+            open(os.path.join(RUN, "server.jar"), "wb").write(get(url))
+            return
+        except Exception as e:
+            print(f"no build for {v}: {e}", flush=True)
+    sys.exit("no server build found")
+
+
+def put(path, data):
+    path = os.path.join(RUN, path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data.encode() if isinstance(data, str) else data)
+
+
+def png(color):
+    raw = b"".join(b"\x00" + bytes(color) * 16 for _ in range(16))
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def fixtures():
+    red = png((200, 40, 40, 255))
+    n = "plugins/NexoRaxen/nexo/"
+    put(n + "items/items.yml", """
+base_template:
+  template: true
+  material: PAPER
+  lore: ["<gray>From template <item_id>"]
+  Pack:
+    parent_model: item/generated
+    texture: custom/ruby.png
+tmpl_child:
+  template: base_template
+  itemname: "<red>Child"
+ruby:
+  itemname: "<gradient:#ff0000:#ff8800>Ruby <glyph:nexo_smile>"
+  material: PAPER
+  lore: ["&7Legacy colour line"]
+  Pack:
+    texture: custom/ruby
+    custom_model_data: 1001
+ruby_sword:
+  itemname: Ruby Sword
+  material: DIAMOND_SWORD
+  Enchantments: {sharpness: 3}
+  Mechanics: {durability: {value: 500}}
+  Pack:
+    parent_model: item/handheld
+    texture: custom/ruby
+nexo_block:
+  itemname: Nexo Block
+  material: PAPER
+  Pack:
+    parent_model: block/cube_all
+    texture: custom/ruby
+  Mechanics:
+    custom_block:
+      type: NOTEBLOCK
+      custom_variation: 7
+nexo_bow:
+  itemname: Nexo Bow
+  material: BOW
+  Pack:
+    parent_model: item/bow
+    texture: custom/ruby
+    pulling_textures: [custom/ruby, custom/ruby, custom/ruby]
+chair:
+  itemname: Chair
+  material: PAPER
+  Pack:
+    model: default/chair
+  Mechanics:
+    furniture:
+      properties: {scale: "1,1,1"}
+""")
+    put(n + "pack/textures/custom/ruby.png", red)
+    put(n + "pack/textures/custom/wood.png", red)
+    put(n + "pack/models/default/chair.json", json.dumps({
+        "textures": {"all": "custom/wood", "particle": "custom/wood"},
+        "elements": [{"from": [2, 0, 2], "to": [14, 8, 14],
+                      "faces": {f: {"texture": "#all"} for f in ["north", "south", "east", "west", "up", "down"]}}]}))
+    put(n + "glyphs/g.yml", """
+nexo_smile:
+  texture: custom/ruby
+  ascent: 8
+  height: 9
+  placeholders: [":nrsmile:"]
+""")
+    put(n + "sounds.yml", """
+sounds:
+  - id: nexo:ding
+    sound: ding.ogg
+    subtitle: Ding
+""")
+    put(n + "pack/sounds/ding.ogg", b"OggS")
+
+    o = "plugins/NexoRaxen/oraxen/"
+    put(o + "items/oraxen.yml", """
+amethyst_ore:
+  displayname: "&dAmethyst Ore"
+  material: PAPER
+  pack:
+    generate_model: true
+    parent_model: block/cube_all
+    textures:
+      - default/amethyst_ore.png
+  mechanics:
+    block:
+      type: FULL
+      custom-variation: 1
+table:
+  name: <gray>Table
+  material: PAPER
+  pack:
+    generate_model: false
+    model: default/table
+  mechanics:
+    furniture:
+      type: DISPLAY_ENTITY
+oraxen_sword:
+  displayname: Sword
+  material: IRON_SWORD
+  pack:
+    generate_model: true
+    parent_model: item/handheld
+    textures: [default/amethyst_ore]
+""")
+    put(o + "pack/textures/default/amethyst_ore.png", png((120, 60, 200, 255)))
+    put(o + "pack/models/default/table.json", json.dumps({
+        "parent": "block/cube_all", "textures": {"all": "default/amethyst_ore"}}))
+    put(o + "glyphs/chat.yml", """
+oraxen_heart:
+  texture: default/amethyst_ore
+  ascent: 8
+  height: 8
+  code: 42100
+  chat:
+    placeholders: ["<3"]
+""")
+    put(o + "sound.yml", """
+sounds:
+  - id: oraxen:welcome
+    sound: welcome
+""")
+    put(o + "pack/sounds/welcome.ogg", b"OggS")
+
+    ia = "plugins/NexoRaxen/itemsadder/contents/myitems/"
+    put(ia + "configs/items.yml", """
+info:
+  namespace: myitems
+items:
+  ruby:
+    display_name: display-name-ruby
+    resource:
+      material: PAPER
+      generate: true
+      textures: [item/ruby.png]
+  ruby_block:
+    name: Ruby Block
+    resource:
+      generate: true
+      textures: [item/ruby.png]
+    specific_properties:
+      block:
+        placed_model:
+          type: REAL_NOTE
+  lamp:
+    name: Lamp
+    graphics:
+      texture: lamps/lamp
+    behaviours:
+      furniture: {}
+font_images:
+  iasmile:
+    path: item/ruby.png
+    scale_ratio: 9
+    y_position: 8
+sounds:
+  pop:
+    path: pop
+""")
+    put(ia + "configs/_dictionaries/en.yml", """
+info: {namespace: myitems, dictionary-lang: en}
+dictionary:
+  display-name-ruby: "&cRuby from ItemsAdder"
+""")
+    put(ia + "textures/item/ruby.png", red)
+    put(ia + "textures/lamps/lamp.png", red)
+    put(ia + "sounds/pop.ogg", b"OggS")
+
+
+def server_files():
+    put("eula.txt", "eula=true\n")
+    put("server.properties", "online-mode=false\nenforce-secure-profile=false\nlevel-type=minecraft\\:flat\n"
+        "server-port=25565\nspawn-protection=0\ngenerate-structures=false\nview-distance=4\n"
+        "simulation-distance=4\nmax-players=5\nspawn-monsters=false\n")
+    put("config/paper-global.yml", "block-updates:\n  disable-noteblock-updates: true\n")
+    os.makedirs(os.path.join(RUN, "plugins"), exist_ok=True)
+    shutil.copy(glob.glob(os.path.join(ROOT, "jar", "*.jar"))[0], os.path.join(RUN, "plugins", "NexoRaxen.jar"))
+
+
+lines = []
+
+
+def wait_for(pattern, timeout, start=0):
+    end = time.time() + timeout
+    while time.time() < end:
+        for line in lines[start:]:
+            m = re.search(pattern, line)
+            if m:
+                return m
+        if server.poll() is not None:
+            break
+        time.sleep(0.5)
+    sys.exit(f"FAILED waiting for {pattern}")
+
+
+def send(command):
+    server.stdin.write(command + "\n")
+    server.stdin.flush()
+
+
+def validate(data):
+    z = zipfile.ZipFile(io.BytesIO(data))
+    names = set(z.namelist())
+    need = ["pack.mcmeta", "assets/minecraft/blockstates/note_block.json", "assets/minecraft/font/default.json",
+            "assets/nexoraxen/items/ruby.json", "assets/nexoraxen/items/myitems/ruby.json",
+            "assets/nexoraxen/items/nexo_bow.json", "assets/nexoraxen/items/amethyst_ore.json",
+            "assets/nexoraxen/items/chair.json", "assets/nexoraxen/items/table.json",
+            "assets/nexoraxen/items/myitems/lamp.json", "assets/nexo/sounds.json", "assets/oraxen/sounds.json",
+            "assets/myitems/sounds.json"]
+    missing = [p for p in need if p not in names]
+    assert not missing, f"missing from pack: {missing}"
+
+    def file(ref, folder, ext):
+        ns, p = ref.split(":", 1) if ":" in ref else ("minecraft", ref)
+        return f"assets/{ns}/{folder}/{p}{ext}", ns, p
+
+    def vanilla_model(ref):
+        _, ns, p = file(ref, "models", ".json")
+        return ns == "minecraft" and p.startswith(("item/", "block/"))
+
+    for name in names:
+        if "/models/" in name and name.endswith(".json"):
+            atlases = set()
+            for ref in json.loads(z.read(name)).get("textures", {}).values():
+                if ref.startswith("#"):
+                    continue
+                path, ns, p = file(ref, "textures", ".png")
+                if path in names:
+                    assert p.startswith(("item/", "block/")), f"{name}: {ref} is in no atlas"
+                    atlases.add(p.split("/")[0])
+                else:
+                    assert ns == "minecraft", f"{name}: missing texture {ref}"
+            assert len(atlases) <= 1, f"{name} mixes atlases {atlases}"
+
+    def models_in(node):
+        if isinstance(node, dict):
+            if node.get("type") == "minecraft:model":
+                yield node["model"]
+            for child in node.values():
+                yield from models_in(child)
+        elif isinstance(node, list):
+            for child in node:
+                yield from models_in(child)
+
+    for name in names:
+        if "/items/" in name and name.endswith(".json"):
+            for ref in models_in(json.loads(z.read(name))):
+                assert file(ref, "models", ".json")[0] in names or vanilla_model(ref), f"{name}: missing model {ref}"
+    states = json.loads(z.read("assets/minecraft/blockstates/note_block.json"))["variants"]
+    custom = [k for k, v in states.items() if v["model"] != "minecraft:block/note_block"]
+    assert len(custom) == 3, f"expected 3 custom block states, got {custom}"
+    chars = json.loads(z.read("assets/minecraft/font/default.json"))["providers"]
+    assert len(chars) == 3, f"expected 3 glyphs, got {len(chars)}"
+    open(os.path.join(RUN, "pack.mcmeta"), "wb").write(z.read("pack.mcmeta"))
+    print(f"PACK OK: {len(names)} files", flush=True)
+
+
+def check_mcmeta():
+    """Parses pack.mcmeta with Mojang's own resource pack codec from the server jar."""
+    jars = glob.glob(os.path.join(RUN, "libraries", "**", "*.jar"), recursive=True)
+    jars += glob.glob(os.path.join(RUN, "versions", "**", "*.jar"), recursive=True)
+    result = subprocess.run(["java", "-cp", os.pathsep.join(jars), os.path.join(ROOT, "ci", "CheckMeta.java"),
+                             os.path.join(RUN, "pack.mcmeta")], capture_output=True, text=True, cwd=RUN)
+    print(result.stdout[-3000:], result.stderr[-3000:], flush=True)
+    assert result.returncode == 0, "Minecraft rejected pack.mcmeta"
+
+
+shutil.rmtree(RUN, ignore_errors=True)
+os.makedirs(RUN)
+server_files()
+fixtures()
+download_server()
+server = subprocess.Popen(["java", "-Xmx2G", "-jar", "server.jar", "--nogui"], cwd=RUN, text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+def pump():
+    for line in server.stdout:
+        lines.append(line.rstrip())
+        print(line.rstrip(), flush=True)
+
+
+threading.Thread(target=pump, daemon=True).start()
+try:
+    wait_for(r"Done \(", 600)
+    wait_for(r"Loaded 12 items, 3 blocks, 3 furniture, 3 glyphs, 3 sounds", 5)
+    mark = len(lines)
+    send("nr selftest")
+    wait_for(r"Selftest passed", 60, mark)
+    mark = len(lines)
+    send("nr reload")
+    wait_for(r"Reloaded: 12 items", 60, mark)
+    sha = wait_for(r"Pack: .* sha1 ([0-9a-f]{40})", 5).group(1)
+    assert len(set(re.findall(r"sha1 ([0-9a-f]{40})", "\n".join(lines)))) == 1, "pack hash changed on reload"
+    data = get(f"http://127.0.0.1:8163/{sha}.zip")
+    validate(data)
+    check_mcmeta()
+    if run_bot:
+        bot = subprocess.Popen(["node", "ci/bot.js"], cwd=ROOT, text=True, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT)
+        for line in bot.stdout:
+            line = line.rstrip()
+            if line.startswith("CMD "):
+                send(line[4:])
+            else:
+                print("[bot]", line, flush=True)
+        assert bot.wait(30) == 0, "bot test failed"
+finally:
+    if server.poll() is None:
+        send("stop")
+        try:
+            server.wait(90)
+        except subprocess.TimeoutExpired:
+            server.kill()
+
+bad = [l for l in lines if "com.tomaseu" in l or "Could not load" in l or "Could not pass event" in l
+       or ("NexoRaxen" in l and re.search(r"(WARN|ERROR)\]", l))]
+assert not bad, "problems in the server log:\n" + "\n".join(bad[:40])
+print("SMOKE TEST PASSED", flush=True)
