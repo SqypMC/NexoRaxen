@@ -58,6 +58,17 @@ final class Util {
         return null;
     }
 
+    /** Like get, but also ignores '_' and '-': "oraxen-item", "cookingTime" and "cooking_time" all match. */
+    static Object loose(ConfigurationSection section, String... keys) {
+        if (section == null) return null;
+        for (String wanted : keys) {
+            for (String key : section.getKeys(false)) {
+                if (key.replace("_", "").replace("-", "").equalsIgnoreCase(wanted)) return section.get(key);
+            }
+        }
+        return null;
+    }
+
     static ConfigurationSection sec(ConfigurationSection section, String... keys) {
         return get(section, keys) instanceof ConfigurationSection child ? child : null;
     }

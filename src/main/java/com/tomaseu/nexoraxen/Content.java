@@ -5,6 +5,8 @@ import org.bukkit.Material;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +40,11 @@ final class Content {
         String blocking, blockingTexture, cast, castTexture, charged, firework, transform;
         boolean unbreakable, block, furniture;
         float scale = 1f;
+        /** HEAD, CHEST, LEGS or FEET for wearable items. */
+        String equipSlot, equipAsset;
+        /** Equipment layer (humanoid, humanoid_leggings, wings) to texture. */
+        final Map<String, String> armorLayers = new LinkedHashMap<>();
+        final List<Modifier> modifiers = new ArrayList<>();
 
         CustomItem(String id, String format) {
             this.id = id;
@@ -52,6 +59,28 @@ final class Content {
         int ascent = 8, height = 8, rows = 1, columns = 1;
         final List<String> placeholders = new ArrayList<>();
     }
+
+    record Modifier(String attribute, double amount, String operation, String slot) {}
+
+    /** Ingredients and results are "item:key", "material:NAME" or "tag:namespace:name". */
+    static final class RecipeDef {
+        String id, format, type, permission, result, input, template, base, addition;
+        int amount = 1, time;
+        float experience;
+        boolean copy = true;
+        final List<String> shape = new ArrayList<>();
+        final Map<Character, String> key = new LinkedHashMap<>();
+        final List<String> shapeless = new ArrayList<>();
+
+        Set<String> ingredients() {
+            Set<String> all = new HashSet<>(key.values());
+            all.addAll(shapeless);
+            for (String s : new String[]{input, template, base, addition}) if (s != null) all.add(s);
+            return all;
+        }
+    }
+
+    final List<RecipeDef> recipes = new ArrayList<>();
 
     CustomItem find(String name) {
         CustomItem exact = items.get(name);

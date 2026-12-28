@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 
@@ -45,6 +47,7 @@ final class Loader {
             }
         }
         external(data.resolve("external_packs"));
+        recipes();
         return content;
     }
 
@@ -113,6 +116,7 @@ final class Loader {
             }
         });
         for (Path p : ymls(root.resolve("glyphs"))) glyphs(read(p), format);
+        recipeFiles(root, format);
         sounds(root.resolve("sounds.yml"));
         sounds(root.resolve("sound.yml"));
         Path pack = root.resolve("pack");
@@ -209,6 +213,7 @@ final class Loader {
             if (textures == null) textures = Util.get(pack, "texture");
             textures(it, textures, "minecraft");
         }
+        armor(it, s, pack, mechanics);
         add(it);
     }
 
@@ -221,6 +226,7 @@ final class Loader {
         if (it.maxDamage == null) it.maxDamage = Util.num(Util.sec(comp, "durability"), "value");
         if (it.maxDamage == null) it.maxDamage = Util.num(Util.sec(Util.sec(s, "mechanics"), "durability"), "value");
         if (it.maxDamage == null) it.maxDamage = Util.num(Util.sec(s, "durability"), "max_durability");
+        modifiers(it, s);
         it.unbreakable = "true".equalsIgnoreCase(Util.str(s, "unbreakable"));
         it.flags = Util.list(Util.get(s, "itemflags", "item_flags"));
         ConfigurationSection enchants = Util.sec(s, "enchantments", "enchants");
@@ -408,6 +414,9 @@ final class Loader {
                     }
                 }
                 images(Util.sec(y, "font_images"), ns);
+                equipment(Util.sec(y, "equipments"), ns);
+                equipment(Util.sec(y, "armors_rendering"), ns);
+                recipeCategories(Util.sec(y, "recipes"), ns);
                 ConfigurationSection sounds = Util.sec(y, "sounds");
                 if (sounds != null) {
                     for (String key : sounds.getKeys(false)) {
@@ -503,6 +512,7 @@ final class Loader {
         ConfigurationSection furniture = Util.sec(behaviours, "furniture");
         if (furniture == null) furniture = Util.sec(specific, "furniture");
         it.furniture = furniture != null;
+        itemsAdderArmor(it, ns, s, behaviours, specific);
 
         List<String> list = textures instanceof ConfigurationSection ? List.of() : refs(textures, ns);
         if (it.block && list.size() == 6) {
@@ -523,6 +533,410 @@ final class Loader {
             textures(it, textures, ns);
         }
         add(it);
+    }
+
+    // ---------------------------------------------------------------- armor
+
+    private final Map<String, Map<String, String>> equipmentSets = new HashMap<>();
+
+    private static String slot(String s) {
+        if (s == null) return null;
+        return switch (s.toUpperCase(Locale.ROOT)) {
+            case "HEAD", "HELMET" -> "HEAD";
+            case "CHEST", "CHESTPLATE" -> "CHEST";
+            case "LEGS", "LEGGINGS" -> "LEGS";
+            case "FEET", "BOOTS" -> "FEET";
+            default -> null;
+        };
+    }
+
+    /** "ruby_chestplate" and "my_pack:ruby_boots" both belong to the set "ruby". */
+    static String armorSet(String id) {
+        String name = Util.norm(id.substring(id.indexOf(':') + 1));
+        for (String suffix : new String[]{"_helmet", "_chestplate", "_leggings", "_boots"}) {
+            if (name.endsWith(suffix)) return name.substring(0, name.length() - suffix.length());
+        }
+        return null;
+    }
+
+    static String slotFor(Content.CustomItem it) {
+        String own = slot(it.material.getEquipmentSlot().name());
+        if (own != null) return own;
+        String name = Util.norm(it.id);
+        if (name.endsWith("_helmet")) return "HEAD";
+        if (name.endsWith("_leggings")) return "LEGS";
+        if (name.endsWith("_boots")) return "FEET";
+        if (name.endsWith("_chestplate") || name.endsWith("_elytra") || it.armorLayers.containsKey("wings")) return "CHEST";
+        return "HEAD";
+    }
+
+    private void armor(Content.CustomItem it, ConfigurationSection s, ConfigurationSection pack, ConfigurationSection mechanics) {
+        ConfigurationSection equippable = Util.sec(Util.sec(s, "components"), "equippable");
+        if (equippable != null) {
+            it.equipSlot = slot(Util.str(equippable, "slot"));
+            Object asset = Util.loose(equippable, "assetid", "model");
+            if (asset != null) it.equipAsset = Util.ref(String.valueOf(asset), "minecraft");
+        }
+        Object found = Util.loose(s, "customarmor");
+        if (found == null) found = Util.loose(pack, "customarmor");
+        if (found instanceof ConfigurationSection custom) {
+            String set = null;
+            for (String key : custom.getKeys(false)) {
+                String value = String.valueOf(custom.get(key));
+                switch (key.toLowerCase(Locale.ROOT).replace("_", "")) {
+                    case "id" -> set = value;
+                    case "layer1" -> it.armorLayers.put("humanoid", Util.ref(value, "minecraft"));
+                    case "layer2" -> it.armorLayers.put("humanoid_leggings", Util.ref(value, "minecraft"));
+                    case "elytra" -> it.armorLayers.put("wings", Util.ref(value, "minecraft"));
+                    default -> log.warning(it.id + ": mob armor layer " + key + " is not supported");
+                }
+            }
+            if (it.equipAsset == null && !it.armorLayers.isEmpty()) {
+                if (set == null) set = armorSet(it.id);
+                it.equipAsset = "nexoraxen:" + Util.safe(set == null ? it.id : set);
+            }
+        }
+        Object hat = Util.get(mechanics, "hat");
+        boolean hatOff = "false".equalsIgnoreCase(String.valueOf(hat))
+                || hat instanceof ConfigurationSection h && "false".equalsIgnoreCase(Util.str(h, "enabled"));
+        if (it.equipSlot == null && hat != null && !hatOff) it.equipSlot = "HEAD";
+        if (it.equipSlot == null && it.equipAsset != null) it.equipSlot = slotFor(it);
+    }
+
+    private void equipment(ConfigurationSection sets, String ns) {
+        if (sets == null) return;
+        for (String key : sets.getKeys(false)) {
+            if (!(sets.get(key) instanceof ConfigurationSection s)) continue;
+            Map<String, String> layers = new LinkedHashMap<>();
+            String one = Util.str(s, "layer_1"), two = Util.str(s, "layer_2");
+            if (one != null) layers.put("humanoid", Util.ref(one, ns));
+            if (two != null) layers.put("humanoid_leggings", Util.ref(two, ns));
+            equipmentSets.put(ns + ":" + Util.norm(key), layers);
+        }
+    }
+
+    private void itemsAdderArmor(Content.CustomItem it, String ns, ConfigurationSection s,
+                                 ConfigurationSection behaviours, ConfigurationSection specific) {
+        ConfigurationSection equip = Util.sec(s, "equipment");
+        ConfigurationSection old = Util.sec(specific, "armor");
+        String set = Util.str(equip, "id");
+        if (set == null) set = Util.str(old, "custom_armor");
+        if (set != null) {
+            it.equipAsset = Util.ref(set, ns);
+            Map<String, String> layers = equipmentSets.get(it.equipAsset);
+            if (layers == null) log.warning(it.id + ": unknown equipment " + set);
+            else it.armorLayers.putAll(layers);
+        }
+        ConfigurationSection elytra = Util.sec(s, "elytra");
+        if (elytra == null) elytra = Util.sec(Util.sec(s, "graphics"), "elytra");
+        String wings = Util.str(elytra, "wings_texture");
+        if (wings != null) {
+            if (it.equipAsset == null) it.equipAsset = Util.ref(it.id, ns);
+            it.armorLayers.put("wings", Util.ref(wings, ns));
+        }
+        it.equipSlot = slot(Util.str(old, "slot"));
+        if (it.equipSlot == null) it.equipSlot = slot(Util.str(equip, "slot"));
+        if (it.equipSlot == null && Util.get(behaviours, "hat") != null) it.equipSlot = "HEAD";
+        if (it.equipSlot == null && (equip != null || old != null || it.equipAsset != null)) it.equipSlot = slotFor(it);
+        ConfigurationSection modifiers = Util.sec(equip, "slot_attribute_modifiers");
+        if (modifiers != null) attributes(it, modifiers, it.equipSlot);
+    }
+
+    private static void modifiers(Content.CustomItem it, ConfigurationSection s) {
+        Object all = Util.loose(s, "attributemodifiers");
+        if (all instanceof List<?> list) {
+            for (Object o : list) {
+                if (!(o instanceof Map<?, ?> m) || m.get("attribute") == null || !(m.get("amount") instanceof Number amount)) continue;
+                Object operation = m.get("operation"), slot = m.get("slot");
+                it.modifiers.add(new Content.Modifier(String.valueOf(m.get("attribute")), amount.doubleValue(),
+                        operation == null ? "0" : String.valueOf(operation), slot == null ? null : String.valueOf(slot)));
+            }
+        } else if (all instanceof ConfigurationSection slots) { // ItemsAdder: slot -> attribute -> amount
+            for (String slot : slots.getKeys(false)) {
+                if (slots.get(slot) instanceof ConfigurationSection values) attributes(it, values, slot);
+            }
+        }
+    }
+
+    private static void attributes(Content.CustomItem it, ConfigurationSection values, String slot) {
+        for (String key : values.getKeys(false)) {
+            if (values.get(key) instanceof Number n) it.modifiers.add(new Content.Modifier(key, n.doubleValue(), "0", slot));
+        }
+    }
+
+    // ---------------------------------------------------------------- recipes
+    // Anything that cannot be reproduced exactly is skipped, never registered in a cheaper form.
+
+    private record Pending(String format, String type, String id, String namespace, ConfigurationSection s) {}
+
+    private final List<Pending> pending = new ArrayList<>();
+
+    private void recipeFiles(Path root, String format) {
+        Path dir = root.resolve("recipes");
+        for (Path p : ymls(dir)) {
+            Path relative = dir.relativize(p);
+            String type = relative.getName(0).toString().toLowerCase(Locale.ROOT);
+            if (relative.getNameCount() == 1) type = type.substring(0, type.lastIndexOf('.'));
+            type = type.replace("_recipes", "");
+            if (type.startsWith("disabled") || type.equals("tags")) continue;
+            YamlConfiguration y = read(p);
+            if (y == null) continue;
+            for (String key : y.getKeys(false)) {
+                if (y.get(key) instanceof ConfigurationSection s) pending.add(new Pending(format, type, key, null, s));
+            }
+        }
+    }
+
+    private void recipeCategories(ConfigurationSection recipes, String ns) {
+        if (recipes == null) return;
+        for (String type : recipes.getKeys(false)) {
+            if (!(recipes.get(type) instanceof ConfigurationSection group)) continue;
+            for (String key : group.getKeys(false)) {
+                if (group.get(key) instanceof ConfigurationSection s) {
+                    pending.add(new Pending("itemsadder", type.toLowerCase(Locale.ROOT), key, ns, s));
+                }
+            }
+        }
+    }
+
+    private void recipes() {
+        Set<String> unsupported = new TreeSet<>();
+        for (Pending p : pending) {
+            if ("false".equalsIgnoreCase(Util.str(p.s, "enabled"))) continue;
+            try {
+                if (p.namespace == null) nexoRecipe(p, unsupported);
+                else itemsAdderRecipe(p, unsupported);
+            } catch (RuntimeException e) {
+                log.warning("Recipe " + p.id + " (" + p.format + " " + p.type + ") skipped: " + e.getMessage());
+            }
+        }
+        if (!unsupported.isEmpty()) log.warning("Recipe types not supported yet: " + String.join(", ", unsupported));
+    }
+
+    private static String station(String type) {
+        return switch (type) {
+            case "shaped", "shapeless", "blasting", "smoking", "smithing" -> type;
+            case "furnace", "smelting" -> "furnace";
+            case "campfire", "campfire_cooking" -> "campfire";
+            case "stonecutting", "stonecutter" -> "stonecutting";
+            default -> null;
+        };
+    }
+
+    private static int defaultTime(String type) {
+        return type.equals("campfire") ? 600 : type.equals("furnace") ? 200 : 100;
+    }
+
+    private static Content.RecipeDef definition(Pending p, String type) {
+        Content.RecipeDef r = new Content.RecipeDef();
+        r.id = p.namespace == null ? p.id : p.namespace + ":" + p.id;
+        r.format = p.format;
+        r.type = type;
+        r.permission = Util.str(p.s, "permission");
+        if (r.permission == null) r.permission = Util.str(p.s, "permission_suffix");
+        return r;
+    }
+
+    private static ConfigurationSection section(ConfigurationSection s, String key) {
+        if (Util.loose(s, key) instanceof ConfigurationSection child) return child;
+        throw new IllegalArgumentException("missing " + key);
+    }
+
+    private static String need(String value, String what) {
+        if (value == null) throw new IllegalArgumentException("unknown or missing " + what);
+        return value;
+    }
+
+    private static int number(ConfigurationSection s, String key, int fallback) {
+        return Util.loose(s, key) instanceof Number n ? n.intValue() : fallback;
+    }
+
+    private static float experience(ConfigurationSection s, String key) {
+        return Util.loose(s, key) instanceof Number n ? n.floatValue() : 0f;
+    }
+
+    private void finish(Content.RecipeDef r) {
+        if (r.result.startsWith("tag:")) throw new IllegalArgumentException("a tag cannot be a result");
+        if (r.type.equals("shaped")) {
+            int width = r.shape.stream().mapToInt(String::length).max().orElse(0);
+            if (r.shape.isEmpty() || r.shape.size() > 3 || width == 0 || width > 3) {
+                throw new IllegalArgumentException("the shape must be 1 to 3 rows of 1 to 3 characters");
+            }
+            Set<Character> used = new java.util.HashSet<>();
+            for (int i = 0; i < r.shape.size(); i++) {
+                StringBuilder row = new StringBuilder();
+                for (int x = 0; x < width; x++) {
+                    char symbol = x < r.shape.get(i).length() ? r.shape.get(i).charAt(x) : ' ';
+                    if (r.key.containsKey(symbol)) used.add(symbol);
+                    row.append(r.key.containsKey(symbol) ? symbol : ' ');
+                }
+                r.shape.set(i, row.toString());
+            }
+            r.key.keySet().retainAll(used);
+            if (used.isEmpty()) throw new IllegalArgumentException("no ingredients");
+        }
+        if (r.type.equals("shapeless") && (r.shapeless.isEmpty() || r.shapeless.size() > 9)) {
+            throw new IllegalArgumentException("a shapeless recipe needs 1 to 9 ingredients");
+        }
+        content.recipes.add(r);
+    }
+
+    private String custom(String format, String id) {
+        for (Content.CustomItem it : content.items.values()) {
+            if (it.format.equals(format) && it.id.equalsIgnoreCase(id)) return "item:" + it.key;
+        }
+        for (Content.CustomItem it : content.items.values()) {
+            if (it.id.equalsIgnoreCase(id) || it.key.equalsIgnoreCase(id)) return "item:" + it.key;
+        }
+        return null;
+    }
+
+    private static String vanilla(String name) {
+        Material m = Material.matchMaterial(name);
+        return m != null && m.isItem() ? "material:" + m.name() : null;
+    }
+
+    private String nexoIngredient(ConfigurationSection s, String format) {
+        Object item = Util.loose(s, "nexoitem", "oraxenitem");
+        if (item != null) return custom(format, String.valueOf(item));
+        Object type = Util.loose(s, "minecrafttype", "minecraftitem");
+        if (type != null) return vanilla(String.valueOf(type));
+        Object tag = Util.loose(s, "tag", "minecrafttag");
+        return tag == null ? null : "tag:" + Util.ref(String.valueOf(tag).replace("#", ""), "minecraft");
+    }
+
+    private void nexoRecipe(Pending p, Set<String> unsupported) {
+        String type = station(p.type);
+        if (type == null || Util.get(p.s, "trim_pattern") != null) {
+            unsupported.add(p.type);
+            return;
+        }
+        Content.RecipeDef r = definition(p, type);
+        ConfigurationSection result = section(p.s, "result");
+        r.result = need(nexoIngredient(result, p.format), "result");
+        r.amount = number(result, "amount", 1);
+        switch (type) {
+            case "shaped" -> {
+                r.shape.addAll(Util.list(Util.get(p.s, "shape")));
+                ConfigurationSection ingredients = section(p.s, "ingredients");
+                for (String symbol : ingredients.getKeys(false)) {
+                    if (!(ingredients.get(symbol) instanceof ConfigurationSection s)) continue;
+                    if (number(s, "amount", 1) > 1) throw new IllegalArgumentException("stacked shaped ingredients are not supported");
+                    r.key.put(symbol.charAt(0), need(nexoIngredient(s, p.format), "ingredient " + symbol));
+                }
+            }
+            case "shapeless" -> {
+                ConfigurationSection ingredients = section(p.s, "ingredients");
+                for (String name : ingredients.getKeys(false)) {
+                    if (!(ingredients.get(name) instanceof ConfigurationSection s)) continue;
+                    String ingredient = need(nexoIngredient(s, p.format), "ingredient " + name);
+                    int amount = number(s, "amount", 1);
+                    if (amount > 9) throw new IllegalArgumentException("too many ingredients");
+                    for (int i = 0; i < amount; i++) r.shapeless.add(ingredient);
+                }
+            }
+            case "smithing" -> {
+                r.template = need(nexoIngredient(section(p.s, "template"), p.format), "template");
+                r.base = need(nexoIngredient(section(p.s, "base"), p.format), "base");
+                r.addition = need(nexoIngredient(section(p.s, "addition"), p.format), "addition");
+                r.copy = !"false".equalsIgnoreCase(Util.str(p.s, "copy_components"));
+            }
+            default -> {
+                r.input = need(nexoIngredient(section(p.s, "input"), p.format), "input");
+                r.time = number(p.s, "cookingtime", defaultTime(type));
+                r.experience = experience(p.s, "experience");
+            }
+        }
+        finish(r);
+    }
+
+    private String itemsAdderIngredient(Object value, String ns) {
+        if (value instanceof ConfigurationSection s) {
+            if (Util.get(s, "potion_type") != null || number(s, "amount", 1) > 1) {
+                throw new IllegalArgumentException("potion types and stacked ingredients are not supported");
+            }
+            value = Util.get(s, "item");
+        }
+        if (value == null) return null;
+        String v = String.valueOf(value);
+        if (!v.contains(":")) {
+            String material = vanilla(v);
+            return material != null ? material : custom("itemsadder", ns + ":" + v);
+        }
+        return v.toLowerCase(Locale.ROOT).startsWith("minecraft:") ? vanilla(v) : custom("itemsadder", v);
+    }
+
+    private void itemsAdderResult(Content.RecipeDef r, Pending p) {
+        ConfigurationSection result = section(p.s, "result");
+        r.result = need(itemsAdderIngredient(Util.get(result, "item"), p.namespace), "result");
+        r.amount = number(result, "amount", 1);
+    }
+
+    private void itemsAdderCooking(Pending p, String type) {
+        Content.RecipeDef r = definition(p, type);
+        itemsAdderResult(r, p);
+        r.input = need(itemsAdderIngredient(Util.get(p.s, "ingredient"), p.namespace), "ingredient");
+        r.time = number(p.s, "cooktime", defaultTime(type));
+        r.experience = experience(p.s, "exp");
+        finish(r);
+    }
+
+    private void itemsAdderRecipe(Pending p, Set<String> unsupported) {
+        String ns = p.namespace;
+        if (p.type.equals("cooking")) {
+            List<String> machines = Util.list(Util.get(p.s, "machines"));
+            for (String machine : machines.isEmpty() ? List.of("FURNACE") : machines) {
+                String type = switch (machine.toUpperCase(Locale.ROOT)) {
+                    case "FURNACE" -> "furnace";
+                    case "BLAST_FURNACE" -> "blasting";
+                    case "SMOKER" -> "smoking";
+                    case "CAMPFIRE", "SOUL_CAMPFIRE" -> "campfire";
+                    default -> null;
+                };
+                if (type == null) unsupported.add(machine);
+                else itemsAdderCooking(p, type);
+            }
+            return;
+        }
+        String type = p.type.equals("crafting_table")
+                ? "true".equalsIgnoreCase(Util.str(p.s, "shapeless")) ? "shapeless" : "shaped"
+                : station(p.type);
+        if (type == null) {
+            unsupported.add(p.type);
+            return;
+        }
+        if (List.of("furnace", "blasting", "smoking", "campfire").contains(type)) {
+            itemsAdderCooking(p, type);
+            return;
+        }
+        Content.RecipeDef r = definition(p, type);
+        itemsAdderResult(r, p);
+        switch (type) {
+            case "shaped" -> {
+                r.shape.addAll(Util.list(Util.get(p.s, "pattern")));
+                ConfigurationSection ingredients = section(p.s, "ingredients");
+                for (String symbol : ingredients.getKeys(false)) {
+                    r.key.put(symbol.charAt(0), need(itemsAdderIngredient(ingredients.get(symbol), ns), "ingredient " + symbol));
+                }
+            }
+            case "shapeless" -> {
+                Object all = Util.get(p.s, "ingredients");
+                if (all instanceof ConfigurationSection ingredients) {
+                    for (String name : ingredients.getKeys(false)) {
+                        r.shapeless.add(need(itemsAdderIngredient(ingredients.get(name), ns), "ingredient " + name));
+                    }
+                } else {
+                    for (String name : Util.list(all)) r.shapeless.add(need(itemsAdderIngredient(name, ns), "ingredient " + name));
+                }
+            }
+            case "smithing" -> {
+                r.template = need(itemsAdderIngredient(Util.get(p.s, "template"), ns), "template");
+                r.base = need(itemsAdderIngredient(Util.get(p.s, "base"), ns), "base");
+                r.addition = need(itemsAdderIngredient(Util.get(p.s, "addition"), ns), "addition");
+            }
+            default -> r.input = need(itemsAdderIngredient(Util.get(p.s, "ingredient"), ns), "ingredient");
+        }
+        finish(r);
     }
 
     // ---------------------------------------------------------------- shared
