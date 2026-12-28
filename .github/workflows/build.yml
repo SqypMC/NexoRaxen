@@ -52,6 +52,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # keep a copy of the latest tested jar on the dist branch
+          git init -q dist && cp jar/*.jar dist/ && git -C dist add -A
+          git -C dist -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "jar for $GITHUB_SHA"
+          git -C dist push -qf "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO" HEAD:dist
           if gh release view v1.0.0 >/dev/null 2>&1; then
             gh release upload v1.0.0 jar/*.jar --clobber
           else
