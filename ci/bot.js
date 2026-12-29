@@ -5,7 +5,7 @@ const { Vec3 } = require('vec3')
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const cmd = c => console.log('CMD ' + c)
 const fail = message => { console.log('FAIL ' + message); process.exit(1) }
-setTimeout(() => fail('timeout'), 150000)
+setTimeout(() => fail('timeout'), 240000)
 
 const bot = mineflayer.createBot({ host: '127.0.0.1', port: 25565, username: 'Tester', version: '1.21.4', auth: 'offline' })
 let packOffered = false
@@ -72,7 +72,7 @@ async function main () {
   console.log('custom armor equipped')
 
   const put = async (name, gridSlot) => {
-    const found = bot.inventory.items().find(i => i.name === name)
+    const found = (bot.currentWindow || bot.inventory).items().find(i => i.name === name)
     if (!found) fail('missing ' + name)
     await bot.clickWindow(found.slot, 0, 0)
     await bot.clickWindow(gridSlot, 0, 0)
@@ -93,6 +93,51 @@ async function main () {
   await put('pumpkin', 1); await sleep(1500)
   if (bot.inventory.slots[0]) fail('custom item worked in a vanilla recipe: ' + bot.inventory.slots[0].name)
   console.log('vanilla recipe blocked for custom item')
+
+  const place = async (name, dz) => {
+    cmd('clear Tester'); await sleep(1000)
+    cmd('give Tester ' + name + ' 1'); await sleep(1500)
+    await bot.equip(bot.inventory.items().find(i => i.name === name), 'hand')
+    const base = bot.blockAt(bot.entity.position.offset(0, -1, dz))
+    await bot.placeBlock(base, new Vec3(0, 1, 0)); await sleep(500)
+    return bot.blockAt(base.position.offset(0, 1, 0))
+  }
+  const slot = n => bot.currentWindow.slots[n]
+
+  // furnace: our recipe cooks, a custom log must not turn into charcoal
+  const furnace = await place('furnace', 2)
+  cmd('clear Tester'); await sleep(1000)
+  cmd('nr give Tester ruby 1'); cmd('nr give Tester fake_log 1'); cmd('give Tester coal 1'); await sleep(2000)
+  await bot.openBlock(furnace); await sleep(1000)
+  await put('coal', 1); await put('paper', 0); await sleep(8000)
+  if (!slot(2) || slot(2).name !== 'redstone' || slot(2).count !== 1) fail('furnace gave ' + JSON.stringify(slot(2)))
+  console.log('custom furnace recipe cooked')
+  await bot.clickWindow(2, 0, 1); await sleep(500)
+  await put('oak_log', 0); await sleep(13000)
+  if (slot(2) || !slot(0)) fail('custom item was smelted by a vanilla recipe')
+  console.log('vanilla smelting blocked for custom item')
+  bot.closeWindow(bot.currentWindow); await sleep(1000)
+
+  // smithing: an enchanted custom base upgrades, a plain vanilla one does not
+  const table = await place('smithing_table', -2)
+  cmd('clear Tester'); await sleep(1000)
+  cmd('nr give Tester ruby_chestplate 1'); await sleep(1500)
+  await bot.equip(bot.inventory.items()[0], 'hand'); await sleep(500)
+  cmd('enchant Tester protection 1'); cmd('give Tester diamond 2'); cmd('give Tester emerald 2'); await sleep(2000)
+  await bot.openBlock(table); await sleep(1000)
+  await put('diamond', 0); await put('iron_chestplate', 1); await put('emerald', 2); await sleep(1500)
+  if (!slot(3) || slot(3).name !== 'paper') fail('smithing gave ' + JSON.stringify(slot(3)))
+  await bot.clickWindow(3, 0, 1); await sleep(1500)
+  if (!bot.currentWindow.items().some(i => i.name === 'paper')) fail('smithing result could not be taken')
+  console.log('custom smithing recipe upgraded an enchanted item')
+  bot.closeWindow(bot.currentWindow); await sleep(1000)
+  cmd('clear Tester'); await sleep(1000)
+  cmd('give Tester iron_chestplate 1'); cmd('give Tester diamond 1'); cmd('give Tester emerald 1'); await sleep(2000)
+  await bot.openBlock(table); await sleep(1000)
+  await put('diamond', 0); await put('iron_chestplate', 1); await put('emerald', 2); await sleep(1500)
+  if (slot(3)) fail('vanilla chestplate was accepted by the custom smithing recipe')
+  console.log('smithing blocked for the vanilla item')
+  bot.closeWindow(bot.currentWindow); await sleep(1000)
 
   bot.chat('hello :nrsmile:')
   await sleep(2000)
