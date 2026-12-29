@@ -246,7 +246,7 @@ final class Recipes implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onStonecut(PlayerStonecutterRecipeSelectEvent e) {
         String input = custom(e.getStonecutterInventory().getInputItem());
-        Content.RecipeDef def = definition(e.getStonecutterRecipe());
+        Content.RecipeDef def = definition(e.getStonecuttingRecipe());
         if (def == null) {
             if (input != null) e.setCancelled(true);
         } else if (input != null && !def.input.equals("item:" + input)
