@@ -27,9 +27,29 @@ Items (name, lore, enchants, durability, stack size, custom model data), generat
 shields/blocking and fishing rod models, note block custom blocks, basic furniture, glyphs / font images, chat emojis,
 sounds, templates / variants, raw asset and zip merging.
 
-## Not supported (yet)
-Custom armor, recipes, HUDs and GUIs, string/chorus blocks, furniture barriers, seats and lights, block hardness and
-custom drop tables, custom mobs, jukebox songs. These settings are ignored.
+## Armor (1.1)
+- Worn textures for armor and elytra: Nexo `CustomArmor` or `<set>_armor_layer_1.png` / `_2.png`, Oraxen
+  `components.equippable`, ItemsAdder `equipments` and `armors_rendering`.
+- Name Nexo and Oraxen pieces `<set>_helmet`, `<set>_chestplate`, `<set>_leggings`, `<set>_boots`.
+- Hats and attribute modifiers.
 
-Blocks already placed by Nexo, Oraxen or ItemsAdder are not converted: NexoRaxen assigns its own note block states
-(saved in `data.yml`, keep that file).
+## Recipes (1.1)
+Shaped, shapeless, furnace, blasting, smoking, campfire, stonecutting and smithing.
+
+| Format | Where |
+|---|---|
+| Nexo | `nexo/recipes/<type>/*.yml` |
+| Oraxen | `oraxen/recipes/<type>.yml` |
+| ItemsAdder | `recipes:` in a content config |
+
+- Custom ingredients must be unused: a damaged, enchanted or renamed one does not match. Smithing base items may be
+  worn or enchanted, except with the netherite upgrade or trim templates.
+- A recipe that cannot be reproduced exactly is skipped with a console warning, never made cheaper.
+
+## Not supported (yet)
+Mob armor, saddles, dyeable or animated armor, brewing and anvil recipes, armor trim recipes, stacked ingredients in
+shaped recipes, `preserve`, HUDs and GUIs, string/chorus blocks, furniture barriers, seats and lights, block hardness
+and custom drop tables, custom mobs, jukebox songs.
+
+Blocks and items already made by Nexo, Oraxen or ItemsAdder are not converted: NexoRaxen assigns its own note block
+states (saved in `data.yml`, keep that file).

@@ -5,7 +5,7 @@ const { Vec3 } = require('vec3')
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const cmd = c => console.log('CMD ' + c)
 const fail = message => { console.log('FAIL ' + message); process.exit(1) }
-setTimeout(() => fail('timeout'), 90000)
+setTimeout(() => fail('timeout'), 150000)
 
 const bot = mineflayer.createBot({ host: '127.0.0.1', port: 25565, username: 'Tester', version: '1.21.4', auth: 'offline' })
 let packOffered = false
@@ -62,6 +62,37 @@ async function main () {
   await sleep(2000)
   if (bot.entities[hitbox.id]) fail('furniture not removed')
   console.log('furniture broken')
+
+  cmd('clear Tester'); await sleep(1500)
+  cmd('nr give Tester ruby_helmet 1'); await sleep(2000)
+  const helmet = bot.inventory.items()[0]
+  if (!helmet) fail('no armor item received')
+  await bot.equip(helmet, 'head'); await sleep(2000)
+  if (!bot.inventory.slots[5]) fail('armor was not equipped')
+  console.log('custom armor equipped')
+
+  const put = async (name, gridSlot) => {
+    const found = bot.inventory.items().find(i => i.name === name)
+    if (!found) fail('missing ' + name)
+    await bot.clickWindow(found.slot, 0, 0)
+    await bot.clickWindow(gridSlot, 0, 0)
+    await sleep(500)
+  }
+  cmd('clear Tester'); await sleep(1500)
+  cmd('nr give Tester ruby 1'); cmd('give Tester stick 1'); await sleep(2000)
+  await put('paper', 1); await put('stick', 3); await sleep(1500)
+  const out = bot.inventory.slots[0]
+  if (!out || out.name !== 'diamond_sword') fail('custom recipe gave ' + (out && out.name))
+  await bot.clickWindow(0, 0, 0); await bot.clickWindow(20, 0, 0); await sleep(1500)
+  const names = bot.inventory.items().map(i => i.name)
+  if (!names.includes('diamond_sword') || names.includes('paper')) fail('crafting left ' + names)
+  console.log('custom recipe crafted')
+
+  cmd('clear Tester'); await sleep(1500)
+  cmd('nr give Tester fake_pumpkin 1'); await sleep(2000)
+  await put('pumpkin', 1); await sleep(1500)
+  if (bot.inventory.slots[0]) fail('custom item worked in a vanilla recipe: ' + bot.inventory.slots[0].name)
+  console.log('vanilla recipe blocked for custom item')
 
   bot.chat('hello :nrsmile:')
   await sleep(2000)

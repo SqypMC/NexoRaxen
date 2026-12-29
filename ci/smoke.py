@@ -216,6 +216,194 @@ dictionary:
     put(ia + "textures/item/ruby.png", red)
     put(ia + "textures/lamps/lamp.png", red)
     put(ia + "sounds/pop.ogg", b"OggS")
+    armor_and_recipes(red)
+
+
+def armor_and_recipes(red):
+    n = "plugins/NexoRaxen/nexo/"
+    pieces = ""
+    for piece, material in [("helmet", "PAPER"), ("chestplate", "IRON_CHESTPLATE"), ("leggings", "PAPER"), ("boots", "PAPER")]:
+        pieces += f"""
+ruby_{piece}:
+  itemname: Ruby {piece}
+  material: {material}
+  Pack:
+    texture: custom/ruby
+"""
+        if piece == "chestplate":
+            pieces += "  AttributeModifiers:\n    - {attribute: ARMOR, amount: 8, operation: 0, slot: CHEST}\n"
+    put(n + "items/armor.yml", pieces + """
+sky_elytra:
+  itemname: Sky Elytra
+  material: ELYTRA
+  Pack:
+    texture: custom/ruby
+  CustomArmor:
+    id: sky_elytra
+    elytra: custom/ruby
+fake_log:
+  itemname: Fake Log
+  material: OAK_LOG
+  Pack:
+    texture: custom/ruby
+fake_pumpkin:
+  itemname: Fake Pumpkin
+  material: PUMPKIN
+  Pack:
+    texture: custom/ruby
+""")
+    put(n + "pack/textures/custom/ruby_armor_layer_1.png", red)
+    put(n + "pack/textures/custom/ruby_armor_layer_2.png", red)
+    put(n + "recipes/shaped/a.yml", """
+ruby_sword_2x2:
+  result: {nexo_item: ruby_sword}
+  shape: ["R", "S"]
+  ingredients:
+    R: {nexo_item: ruby}
+    S: {minecraft_type: STICK}
+""")
+    put(n + "recipes/shapeless/a.yml", """
+ruby_helmet_mix:
+  result: {nexo_item: ruby_helmet}
+  ingredients:
+    A: {nexo_item: ruby, amount: 3}
+    B: {tag: "minecraft:planks"}
+burn_log:
+  result: {nexo_item: ruby}
+  ingredients:
+    A: {nexo_item: fake_log}
+""")
+    put(n + "recipes/furnace/a.yml", """
+smelt:
+  input: {nexo_item: ruby}
+  result: {minecraft_type: REDSTONE}
+  cookingTime: 100
+  experience: 1
+""")
+    put(n + "recipes/stonecutting/a.yml", """
+cut:
+  input: {nexo_item: nexo_block}
+  result: {nexo_item: ruby, amount: 4}
+""")
+    put(n + "recipes/smithing/a.yml", """
+upgrade:
+  template: {minecraft_type: DIAMOND}
+  base: {nexo_item: ruby_chestplate}
+  addition: {minecraft_type: EMERALD}
+  result: {nexo_item: emerald_chestplate}
+""")
+
+    o = "plugins/NexoRaxen/oraxen/"
+    put(o + "items/armor.yml", """
+emerald_chestplate:
+  itemname: Emerald Chestplate
+  material: PAPER
+  components:
+    max_stack_size: 1
+    durability: {value: 600}
+    equippable: {slot: CHEST, model: "oraxen:emerald"}
+  AttributeModifiers:
+    - {attribute: MAX_HEALTH, amount: 3, operation: 0, slot: CHEST}
+    - {attribute: ARMOR_TOUGHNESS, amount: 2, operation: 0, slot: CHEST}
+  pack:
+    generate_model: true
+    parent_model: item/generated
+    textures: [default/amethyst_ore]
+""")
+    put(o + "pack/textures/default/armors/emerald_armor_layer_1.png", red)
+    put(o + "pack/textures/default/armors/emerald_armor_layer_2.png", red)
+    put(o + "recipes/shaped.yml", """
+table_craft:
+  result: {oraxen-item: table}
+  shape: ["PP", "PP"]
+  ingredients:
+    P: {oraxen-item: amethyst_ore}
+""")
+    put(o + "recipes/shapeless.yml", """
+sword:
+  result: {oraxen_item: oraxen_sword}
+  ingredients:
+    A: {oraxen_item: amethyst_ore, amount: 2}
+    B: {minecraft_type: STICK}
+""")
+    put(o + "recipes/furnace.yml", """
+amethyst:
+  experience: 5
+  cooking-time: 200
+  result: {minecraft-type: AMETHYST_SHARD}
+  input: {oraxen-item: amethyst_ore}
+""")
+
+    ia = "plugins/NexoRaxen/itemsadder/contents/myitems/"
+    put(ia + "configs/armor.yml", """
+info:
+  namespace: myitems
+equipments:
+  jade:
+    type: armor
+    layer_1: armor/jade_layer_1
+    layer_2: armor/jade_layer_2
+armors_rendering:
+  old:
+    layer_1: armor/old_layer_1
+    layer_2: armor/old_layer_2
+items:
+  jade_helmet:
+    name: Jade Helmet
+    material: IRON_HELMET
+    graphics:
+      texture: item/ruby
+    equipment:
+      id: myitems:jade
+      slot_attribute_modifiers:
+        armor: 3
+        knockbackResistance: 0.1
+  old_chest:
+    name: Old Chestplate
+    resource:
+      material: LEATHER_CHESTPLATE
+      generate: true
+      textures: [item/ruby]
+    specific_properties:
+      armor:
+        slot: chest
+        custom_armor: old
+""")
+    for layer in ["jade_layer_1", "jade_layer_2", "old_layer_1", "old_layer_2"]:
+        put(ia + f"textures/armor/{layer}.png", red)
+    put(ia + "configs/recipes.yml", """
+info:
+  namespace: myitems
+recipes:
+  crafting_table:
+    jade_helmet:
+      pattern: ["XXX", "X X"]
+      ingredients: {X: EMERALD}
+      result: {item: "myitems:jade_helmet", amount: 1}
+    ruby_mix:
+      shapeless: true
+      ingredients:
+        A: myitems:ruby
+        B: EMERALD
+      result: {item: ruby_block}
+  cooking:
+    ruby_cook:
+      ingredient: {item: "myitems:ruby"}
+      machines: [FURNACE, BLAST_FURNACE]
+      result: {item: REDSTONE, amount: 2}
+      exp: 1
+      cook_time: 100
+  stonecutter:
+    cut:
+      ingredient: {item: "myitems:ruby_block"}
+      result: {item: "myitems:ruby", amount: 4}
+  smithing:
+    upg:
+      template: DIAMOND
+      base: myitems:jade_helmet
+      addition: GOLD_INGOT
+      result: {item: "myitems:old_chest"}
+""")
 
 
 def server_files():
@@ -247,6 +435,11 @@ def wait_for(pattern, timeout, start=0):
 def send(command):
     server.stdin.write(command + "\n")
     server.stdin.flush()
+
+
+def selftest(mark):
+    found = wait_for(r"Selftest (passed|failed).*", 60, mark)
+    assert found.group(0).startswith("Selftest passed: 22 items, 8 armor, 15 recipes"), found.group(0)
 
 
 def validate(data):
@@ -302,6 +495,16 @@ def validate(data):
     assert len(custom) == 3, f"expected 3 custom block states, got {custom}"
     chars = json.loads(z.read("assets/minecraft/font/default.json"))["providers"]
     assert len(chars) == 3, f"expected 3 glyphs, got {len(chars)}"
+    equipment = ["assets/nexoraxen/equipment/ruby.json", "assets/nexoraxen/equipment/sky_elytra.json",
+                 "assets/oraxen/equipment/emerald.json", "assets/myitems/equipment/jade.json",
+                 "assets/myitems/equipment/old.json"]
+    for name in equipment:
+        assert name in names, f"missing {name}"
+        for layer, entries in json.loads(z.read(name))["layers"].items():
+            for entry in entries:
+                ns, p = entry["texture"].split(":")
+                assert f"assets/{ns}/textures/entity/equipment/{layer}/{p}.png" in names, f"{name}: no {layer} texture"
+    assert set(json.loads(z.read(equipment[0]))["layers"]) == {"humanoid", "humanoid_leggings"}
     open(os.path.join(RUN, "pack.mcmeta"), "wb").write(z.read("pack.mcmeta"))
     print(f"PACK OK: {len(names)} files", flush=True)
 
@@ -334,13 +537,17 @@ def pump():
 threading.Thread(target=pump, daemon=True).start()
 try:
     wait_for(r"Done \(", 600)
-    wait_for(r"Loaded 12 items, 3 blocks, 3 furniture, 3 glyphs, 3 sounds", 5)
+    wait_for(r"Loaded 22 items, 3 blocks, 3 furniture, 3 glyphs, 3 sounds, 8 armor, 15 recipes", 5)
     mark = len(lines)
     send("nr selftest")
-    wait_for(r"Selftest passed", 60, mark)
+    selftest(mark)
     mark = len(lines)
     send("nr reload")
-    wait_for(r"Reloaded: 12 items", 60, mark)
+    wait_for(r"Reloaded: 22 items", 60, mark)
+    time.sleep(3)
+    mark = len(lines)
+    send("nr selftest")
+    selftest(mark)
     sha = wait_for(r"Pack: .* sha1 ([0-9a-f]{40})", 5).group(1)
     assert len(set(re.findall(r"sha1 ([0-9a-f]{40})", "\n".join(lines)))) == 1, "pack hash changed on reload"
     data = get(f"http://127.0.0.1:8163/{sha}.zip")

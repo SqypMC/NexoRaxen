@@ -13,7 +13,7 @@ jobs:
         with: { distribution: temurin, java-version: '21', cache: maven }
       - run: mvn -B -ntp package
       - uses: actions/upload-artifact@v4
-        with: { name: NexoRaxen, path: target/NexoRaxen-1.0.0.jar }
+        with: { name: NexoRaxen, path: target/NexoRaxen-*.jar }
 
   smoke:
     needs: build
@@ -56,8 +56,9 @@ jobs:
           git init -q dist && cp jar/*.jar dist/ && git -C dist add -A
           git -C dist -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "jar for $GITHUB_SHA"
           git -C dist push -qf "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO" HEAD:dist
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 jar/*.jar --clobber
+          version=$(basename jar/*.jar .jar); version=${version#NexoRaxen-}
+          if gh release view "v$version" >/dev/null 2>&1; then
+            gh release upload "v$version" jar/*.jar --clobber
           else
-            gh release create v1.0.0 jar/*.jar --title "NexoRaxen 1.0.0" --target "$GITHUB_SHA" --notes "Paper and Folia 1.21.4+ resource pack plugin."
+            gh release create "v$version" jar/*.jar --title "NexoRaxen $version" --target "$GITHUB_SHA" --notes "Paper and Folia 1.21.4+ resource pack plugin."
           fi
