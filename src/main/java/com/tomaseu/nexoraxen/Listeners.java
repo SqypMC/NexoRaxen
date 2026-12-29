@@ -26,7 +26,6 @@ import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.NotePlayEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
-import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -72,7 +71,9 @@ final class Listeners implements Listener {
         Material m = b.getType();
         return Tag.DOORS.isTagged(m) || Tag.TRAPDOORS.isTagged(m) || Tag.FENCE_GATES.isTagged(m) || Tag.BUTTONS.isTagged(m)
                 || Tag.BEDS.isTagged(m) || Tag.ANVIL.isTagged(m) || m == Material.LEVER || m == Material.CRAFTING_TABLE
-                || m == Material.ENCHANTING_TABLE || m == Material.ENDER_CHEST || b.getState(false) instanceof InventoryHolder;
+                || m == Material.ENCHANTING_TABLE || m == Material.ENDER_CHEST
+                || m == Material.SMITHING_TABLE || m == Material.STONECUTTER || m == Material.GRINDSTONE
+                || m == Material.LOOM || m == Material.CARTOGRAPHY_TABLE || b.getState(false) instanceof InventoryHolder;
     }
 
     @EventHandler
@@ -173,16 +174,6 @@ final class Listeners implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onExplode(BlockExplodeEvent e) {
         explode(e.getExplosionResult(), e.blockList());
-    }
-
-    @EventHandler
-    public void onCraft(PrepareItemCraftEvent e) {
-        for (ItemStack stack : e.getInventory().getMatrix()) {
-            if (of(stack) != null) {
-                e.getInventory().setResult(null);
-                return;
-            }
-        }
     }
 
     // Not ignoreCancelled: Paper reports attacks on Interaction entities as already cancelled.

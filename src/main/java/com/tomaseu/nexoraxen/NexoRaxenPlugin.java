@@ -12,6 +12,12 @@ import org.bukkit.Instrument;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.EquipmentSlotGroup;
+import org.bukkit.inventory.meta.components.EquippableComponent;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.type.NoteBlock;
@@ -67,6 +73,7 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
     volatile Content content = new Content();
     private volatile PackServer.Pack pack;
     private final PackServer server = new PackServer(() -> pack);
+    private final Recipes recipes = new Recipes(this);
     NamespacedKey itemKey, furnitureKey, displayKey;
     boolean noteBlocksSafe;
 
@@ -94,6 +101,7 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
             getLogger().log(Level.SEVERE, "Could not open port " + port + " for the pack server", e);
         }
         Bukkit.getPluginManager().registerEvents(new Listeners(this), this);
+        Bukkit.getPluginManager().registerEvents(recipes, this);
         PluginCommand command = getCommand("nexoraxen");
         command.setExecutor(this);
         command.setTabCompleter(this);
@@ -134,11 +142,16 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
         }
         Files.createDirectories(dir.resolve("output"));
         Files.write(dir.resolve("output/NexoRaxen.zip"), bytes);
+        Runnable registerRecipes = recipes.prepare(next);
         content = next;
         pack = new PackServer.Pack(bytes, sha1(bytes));
+        if (Bukkit.isGlobalTickThread()) registerRecipes.run();
+        else Bukkit.getGlobalRegionScheduler().execute(this, registerRecipes);
         long furniture = next.items.values().stream().filter(i -> i.furniture).count();
         getLogger().info("Loaded " + next.items.size() + " items, " + next.blocks.size() + " blocks, " + furniture
-                + " furniture, " + next.glyphs.size() + " glyphs, " + next.sounds.size() + " sounds");
+                + " furniture, " + next.glyphs.size() + " glyphs, " + next.sounds.size() + " sounds, "
+                + next.items.values().stream().filter(i -> i.equipSlot != null).count() + " armor, "
+                + next.recipes.size() + " recipes");
         getLogger().info("Pack: " + builder.size() + " files, " + bytes.length / 1024 + " KB, sha1 " + pack.hash());
     }
 
@@ -293,6 +306,13 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
             damageable.setMaxDamage(it.maxDamage);
             meta.setMaxStackSize(1);
         }
+        if (it.equipSlot != null) {
+            EquippableComponent equippable = meta.getEquippable();
+            equippable.setSlot(EquipmentSlot.valueOf(it.equipSlot));
+            if (it.equipAsset != null) equippable.setModel(NamespacedKey.fromString(it.equipAsset));
+            meta.setEquippable(equippable);
+        }
+        addModifiers(meta, it);
         meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, it.key);
         stack.setItemMeta(meta);
         return stack;
@@ -419,24 +439,70 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
         sender.sendMessage("Gave " + amount + "x " + it.key + " to " + target.getName());
     }
 
-    /** Checks items, block states and furniture entities on the running server version. */
+    /** Checks items, block states, furniture, armor and recipes on the running server version. */
     private void selftest(CommandSender sender) {
         World world = Bukkit.getWorlds().get(0);
         Location spawn = world.getSpawnLocation();
         world.getChunkAtAsync(spawn).thenAccept(chunk -> Bukkit.getRegionScheduler().run(this, spawn, task -> {
             Content c = content;
             try {
+                List<String> problems = new ArrayList<>();
+                int armor = 0;
                 for (Content.CustomItem it : c.items.values()) {
-                    create(c, it, 1);
+                    ItemStack stack = create(c, it, 1);
                     if (it.block) Bukkit.createBlockData("minecraft:note_block[" + it.blockState + ",powered=false]");
                     if (it.furniture) spawnFurniture(spawn.getBlock(), it, 0f).forEach(Entity::remove);
+                    if (it.equipSlot != null) {
+                        ItemMeta meta = stack.getItemMeta();
+                        if (meta.hasEquippable() && meta.getEquippable().getSlot().name().equals(it.equipSlot)
+                                && (it.equipAsset == null
+                                || it.equipAsset.equals(String.valueOf(meta.getEquippable().getModel())))) {
+                            armor++;
+                        } else {
+                            problems.add(it.key + " lost its equippable data");
+                        }
+                    }
                 }
-                getLogger().info("Selftest passed: " + c.items.size() + " items");
-                if (sender instanceof Player) sender.sendMessage("Selftest passed.");
+                problems.addAll(recipes.check(world));
+                if (problems.isEmpty()) {
+                    String result = "Selftest passed: " + c.items.size() + " items, " + armor + " armor, "
+                            + c.recipes.size() + " recipes";
+                    getLogger().info(result);
+                    if (sender instanceof Player) sender.sendMessage(result);
+                } else {
+                    getLogger().warning("Selftest failed: " + String.join("; ", problems));
+                    if (sender instanceof Player) sender.sendMessage("Selftest failed, see the console.");
+                }
             } catch (Exception e) {
                 getLogger().log(Level.SEVERE, "Selftest failed", e);
             }
         }));
+    }
+
+    private void addModifiers(ItemMeta meta, Content.CustomItem it) {
+        int n = 0;
+        for (Content.Modifier m : it.modifiers) {
+            String name = m.attribute().replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT)
+                    .replace("minecraft:", "").replaceFirst("^(generic|player)[_.]", "");
+            NamespacedKey key = NamespacedKey.fromString("minecraft:" + name);
+            Attribute attribute = key == null ? null : Registry.ATTRIBUTE.get(key);
+            if (attribute == null) {
+                getLogger().warning(it.key + ": unknown attribute " + m.attribute());
+                continue;
+            }
+            AttributeModifier.Operation operation = switch (m.operation().toUpperCase(Locale.ROOT)) {
+                case "1", "ADD_SCALAR" -> AttributeModifier.Operation.ADD_SCALAR;
+                case "2", "MULTIPLY_SCALAR_1" -> AttributeModifier.Operation.MULTIPLY_SCALAR_1;
+                default -> AttributeModifier.Operation.ADD_NUMBER;
+            };
+            String where = m.slot() != null ? m.slot() : it.equipSlot != null ? it.equipSlot : "any";
+            where = where.toLowerCase(Locale.ROOT).replace("_", "");
+            if (where.equals("hand")) where = "mainhand";
+            EquipmentSlotGroup group = EquipmentSlotGroup.getByName(where);
+            meta.addAttributeModifier(attribute, new AttributeModifier(
+                    new NamespacedKey(this, Util.safe(it.key) + "_" + n++), m.amount(), operation,
+                    group == null ? EquipmentSlotGroup.ANY : group));
+        }
     }
 
     @Override

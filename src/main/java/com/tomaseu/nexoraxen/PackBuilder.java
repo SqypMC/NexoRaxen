@@ -36,6 +36,7 @@ final class PackBuilder {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final Pattern VALID = Pattern.compile("[a-z0-9_./-]+");
     private static final Pattern MODEL = Pattern.compile("assets/([^/]+)/models/(.+)\\.json");
+    private static final Pattern TEXTURE = Pattern.compile("assets/([^/]+)/textures/(.+)\\.png");
     private static final List<String> VANILLA_TEXTURES = List.of("block/", "item/", "entity/", "particle/", "gui/",
             "font/", "painting/", "mob_effect/", "environment/", "misc/", "map/", "colormap/", "models/", "trims/");
 
@@ -59,6 +60,7 @@ final class PackBuilder {
         for (Content.AssetDir dir : content.assets) addDir(dir);
         Set<String> blockModels = items();
         models(blockModels);
+        armor();
         fonts();
         sounds();
         noteBlocks();
@@ -324,6 +326,74 @@ final class PackBuilder {
         if (files.containsKey("assets/minecraft/textures/" + s + ".png")) return "minecraft:" + s;
         if (files.containsKey("assets/" + namespace + "/textures/" + s + ".png")) return namespace + ":" + s;
         return "minecraft:" + s;
+    }
+
+    // ---------------------------------------------------------------- armor
+
+    /** Finds textures/.../name.png in any namespace, preferring the given one. */
+    private String findTexture(String namespace, String... names) {
+        for (String name : names) {
+            String best = null;
+            for (String file : files.keySet()) {
+                Matcher m = TEXTURE.matcher(file);
+                if (!m.matches() || m.group(2).startsWith("entity/equipment/")) continue;
+                if (!("/" + m.group(2)).endsWith("/" + name)) continue;
+                String ref = m.group(1) + ":" + m.group(2);
+                if (m.group(1).equals(namespace)) return ref;
+                if (best == null) best = ref;
+            }
+            if (best != null) return best;
+        }
+        return null;
+    }
+
+    private void armor() {
+        Map<String, Map<String, String>> assets = new LinkedHashMap<>();
+        for (Content.CustomItem it : content.items.values()) {
+            // Nexo and Oraxen convention: items named set_helmet etc. with set_armor_layer_1.png and _2.png
+            String set = Loader.armorSet(it.id);
+            boolean model3d = it.model != null && it.textures.isEmpty() && "HEAD".equals(Loader.slotFor(it));
+            if (it.equipAsset == null && set != null && !model3d && !it.format.equals("itemsadder")
+                    && findTexture("minecraft", set + "_armor_layer_1", set + "_armor_layer_2") != null) {
+                it.equipAsset = "nexoraxen:" + Util.safe(set);
+                if (it.equipSlot == null) it.equipSlot = Loader.slotFor(it);
+            }
+            if (it.equipAsset != null) {
+                assets.computeIfAbsent(it.equipAsset, k -> new LinkedHashMap<>()).putAll(it.armorLayers);
+            }
+        }
+        assets.forEach(this::equipment);
+    }
+
+    private void equipment(String asset, Map<String, String> explicit) {
+        String json = path(asset, "equipment", ".json");
+        if (files.containsKey(json)) return; // supplied by a pack
+        String namespace = asset.substring(0, asset.indexOf(':')), name = asset.substring(asset.indexOf(':') + 1);
+        Map<String, String> layers = new LinkedHashMap<>(explicit);
+        if (layers.isEmpty()) {
+            if (namespace.equals("minecraft")) return; // a vanilla look
+            String last = name.substring(name.lastIndexOf('/') + 1);
+            String body = findTexture(namespace, last + "_armor_layer_1", last + "_layer_1");
+            String legs = findTexture(namespace, last + "_armor_layer_2", last + "_layer_2");
+            String wings = findTexture(namespace, last.endsWith("_elytra") ? last : last + "_elytra");
+            if (body != null) layers.put("humanoid", body);
+            if (legs != null) layers.put("humanoid_leggings", legs);
+            if (wings != null) layers.put("wings", wings);
+        }
+        JsonObject out = new JsonObject();
+        layers.forEach((layer, texture) -> {
+            byte[] png = files.get(path(texture, "textures", ".png"));
+            if (png == null) {
+                log.warning("Armor " + asset + ": missing texture " + texture);
+                return;
+            }
+            files.put("assets/" + namespace + "/textures/entity/equipment/" + layer + "/" + name + ".png", png);
+            JsonArray list = new JsonArray();
+            list.add(obj("texture", asset));
+            out.add(layer, list);
+        });
+        if (out.size() == 0) log.warning("Armor " + asset + ": no wear textures found, it will be invisible when worn");
+        else files.put(json, bytes(obj("layers", out)));
     }
 
     // ---------------------------------------------------------------- fonts, sounds, blocks
