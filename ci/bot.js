@@ -162,6 +162,16 @@ async function main () {
   const titleOf = window => JSON.stringify(window.title)
   const spacing = /[\uF801-\uF82F]/
 
+  // without op the menus must refuse
+  const heard = messages.length
+  bot.chat('/nr'); await sleep(1500)
+  bot.chat('/nr menu shop'); await sleep(2500)
+  if (bot.currentWindow) fail('a player without permission opened a plugin menu')
+  const refusals = messages.slice(heard).filter(m => m.includes('permission'))
+  if (refusals.length < 2) fail('expected two refusals, got ' + JSON.stringify(messages.slice(heard)))
+  console.log('players without permission are refused')
+  cmd('op Tester'); await sleep(2000)
+
   let view = await opened(() => bot.chat('/NexoRaxen'))
   if (!titleOf(view).includes('NexoRaxen items')) fail('browser title ' + titleOf(view))
   if (!view.slots[0] || !view.slots[53]) fail('browser is missing items or buttons')
