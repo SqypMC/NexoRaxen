@@ -7,7 +7,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import javax.imageio.ImageIO;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -64,6 +67,7 @@ final class PackBuilder {
         fonts();
         sounds();
         noteBlocks();
+        if (content.huds.values().stream().anyMatch(h -> h.bossbar && h.hideBar)) hideWhiteBossBar();
         JsonObject meta = obj("description", description, "pack_format", 46);
         JsonArray supported = new JsonArray();
         supported.add(46);
@@ -418,6 +422,7 @@ final class PackBuilder {
                     continue;
                 }
             }
+            g.advance = advance(image, g);
             int[] points = g.chars.codePoints().toArray();
             if (points.length < g.rows * g.columns) {
                 log.warning("Glyph " + g.id + ": needs " + g.rows * g.columns + " characters, skipped");
@@ -428,7 +433,14 @@ final class PackBuilder {
             fonts.computeIfAbsent(g.font, k -> new JsonArray()).add(obj("type", "bitmap",
                     "file", g.texture + ".png", "ascent", ascent, "height", g.height, "chars", rows));
         }
-        fonts.forEach((font, providers) -> put(path(font, "font", ".json"), bytes(obj("providers", providers))));
+        // Every font also gets the spacing characters used to position GUI and HUD images.
+        JsonObject advances = new JsonObject();
+        Shift.advances().forEach(advances::addProperty);
+        fonts.computeIfAbsent("minecraft:default", k -> new JsonArray());
+        fonts.forEach((font, providers) -> {
+            providers.add(obj("type", "space", "advances", advances));
+            put(path(font, "font", ".json"), bytes(obj("providers", providers)));
+        });
     }
 
     private void sounds() {
@@ -470,6 +482,38 @@ final class PackBuilder {
             }
         }
         files.put("assets/minecraft/blockstates/note_block.json", bytes(obj("variants", variants)));
+    }
+
+    // ---------------------------------------------------------------- HUD support
+
+    /** How far the client moves the cursor after this glyph, worked out like its bitmap font does. */
+    private static int advance(byte[] png, Content.Glyph g) {
+        if (png == null) return g.height + 1; // vanilla textures are square
+        try {
+            BufferedImage image = ImageIO.read(new ByteArrayInputStream(png));
+            if (image == null) return g.height + 1;
+            int cellWidth = image.getWidth() / g.columns, cellHeight = image.getHeight() / g.rows;
+            int used = cellWidth;
+            scan:
+            while (used > 0) {
+                for (int y = 0; y < cellHeight; y++) {
+                    if ((image.getRGB(used - 1, y) >>> 24) != 0) break scan;
+                }
+                used--;
+            }
+            return (int) (0.5 + used * ((float) g.height / cellHeight)) + 1;
+        } catch (IOException | RuntimeException e) {
+            return g.height + 1;
+        }
+    }
+
+    /** Image HUDs sit in a boss bar, whose own graphics are made invisible. This affects white bars only. */
+    private void hideWhiteBossBar() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(182, 5, BufferedImage.TYPE_INT_ARGB), "png", out);
+        for (String part : new String[]{"background", "progress"}) {
+            files.put("assets/minecraft/textures/gui/sprites/boss_bar/white_" + part + ".png", out.toByteArray());
+        }
     }
 
     // ---------------------------------------------------------------- helpers

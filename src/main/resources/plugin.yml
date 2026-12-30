@@ -1,15 +1,15 @@
 name: NexoRaxen
-version: 1.1.0
+version: 1.2.0
 main: com.tomaseu.nexoraxen.NexoRaxenPlugin
 api-version: '1.21.4'
 folia-supported: true
+softdepend: [PlaceholderAPI]
 authors: [TomasEU]
 description: Resource packs from Nexo, Oraxen and ItemsAdder configs
 commands:
   nexoraxen:
     aliases: [nr]
-    usage: /nr <info|reload|give|list|pack|selftest>
-    permission: nexoraxen.admin
+    usage: /nr [menu|hud|items|info|reload|give|list|pack|stat|selftest]
 permissions:
   nexoraxen.admin:
     default: op

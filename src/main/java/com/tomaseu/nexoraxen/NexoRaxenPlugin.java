@@ -5,6 +5,7 @@ import io.papermc.paper.registry.RegistryKey;
 import net.kyori.adventure.resource.ResourcePackInfo;
 import net.kyori.adventure.resource.ResourcePackRequest;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
@@ -64,7 +65,8 @@ import java.util.regex.Pattern;
 
 public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
     private static final UUID PACK_ID = UUID.nameUUIDFromBytes("nexoraxen".getBytes(StandardCharsets.UTF_8));
-    private static final Pattern GLYPH_TAG = Pattern.compile("<glyph:([^>]+)>");
+    private static final Pattern GLYPH_TAG = Pattern.compile("<(?:glyph|g):([^>]+)>");
+    private static final Pattern SHIFT_TAG = Pattern.compile("<(?:shift|s):(-?\\d{1,4})>|:offset_(-?\\d{1,4}):");
     private static final Pattern INSTRUMENT = Pattern.compile("instrument=([a-z_]+)");
     /** Harp is left out: placed vanilla note blocks use it. Only append to this list, saved worlds depend on it. */
     private static final String[] SLOTS = {"basedrum", "snare", "hat", "bass", "flute", "bell", "guitar", "chime",
@@ -74,6 +76,9 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
     private volatile PackServer.Pack pack;
     private final PackServer server = new PackServer(() -> pack);
     private final Recipes recipes = new Recipes(this);
+    final Huds huds = new Huds(this);
+    final Menus menus = new Menus(this);
+    boolean papi;
     NamespacedKey itemKey, furnitureKey, displayKey;
     boolean noteBlocksSafe;
 
@@ -83,6 +88,9 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
         itemKey = new NamespacedKey(this, "item");
         furnitureKey = new NamespacedKey(this, "furniture");
         displayKey = new NamespacedKey(this, "display");
+        for (String folder : new String[]{"guis", "huds"}) {
+            if (!new File(getDataFolder(), folder).exists()) saveResource(folder + "/example.yml", false);
+        }
         for (String dir : new String[]{"nexo/items", "nexo/glyphs", "nexo/pack/assets", "oraxen/items",
                 "oraxen/glyphs", "oraxen/pack/textures", "itemsadder/contents", "external_packs"}) {
             new File(getDataFolder(), dir).mkdirs();
@@ -102,6 +110,11 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
         }
         Bukkit.getPluginManager().registerEvents(new Listeners(this), this);
         Bukkit.getPluginManager().registerEvents(recipes, this);
+        papi = Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null;
+        Bukkit.getPluginManager().registerEvents(huds, this);
+        Bukkit.getPluginManager().registerEvents(menus, this);
+        if (papi) Papi.register(this);
+        Bukkit.getOnlinePlayers().forEach(huds::start);
         PluginCommand command = getCommand("nexoraxen");
         command.setExecutor(this);
         command.setTabCompleter(this);
@@ -151,7 +164,7 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
         getLogger().info("Loaded " + next.items.size() + " items, " + next.blocks.size() + " blocks, " + furniture
                 + " furniture, " + next.glyphs.size() + " glyphs, " + next.sounds.size() + " sounds, "
                 + next.items.values().stream().filter(i -> i.equipSlot != null).count() + " armor, "
-                + next.recipes.size() + " recipes");
+                + next.recipes.size() + " recipes, " + next.huds.size() + " huds, " + next.menus.size() + " menus");
         getLogger().info("Pack: " + builder.size() + " files, " + bytes.length / 1024 + " KB, sha1 " + pack.hash());
     }
 
@@ -172,6 +185,7 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
 
     private static void assignGlyphs(Content c, YamlConfiguration data) {
         Set<Integer> used = new HashSet<>();
+        Shift.advances().keySet().forEach(s -> s.codePoints().forEach(used::add));
         for (Content.Glyph g : c.glyphs) {
             if (g.chars != null && g.chars.isEmpty()) g.chars = null;
             if (g.chars != null) g.chars.codePoints().forEach(used::add);
@@ -248,6 +262,7 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
 
     Component text(Content c, String raw) {
         String s = Util.legacy(raw);
+        s = SHIFT_TAG.matcher(s).replaceAll(r -> Shift.of(Integer.parseInt(r.group(1) != null ? r.group(1) : r.group(2))));
         s = GLYPH_TAG.matcher(s).replaceAll(r -> {
             String id = r.group(1);
             Content.Glyph g = c.glyph(id);
@@ -374,8 +389,24 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        String sub = args.length == 0 ? "info" : args[0].toLowerCase(Locale.ROOT);
+        String sub = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+        if (sub.equals("menu") || sub.equals("gui")) {
+            menuCommand(sender, args);
+            return true;
+        }
+        if (sub.equals("hud")) {
+            hudCommand(sender, args);
+            return true;
+        }
+        if (!sender.hasPermission("nexoraxen.admin")) {
+            sender.sendMessage(Component.text("You don't have permission to use this.", NamedTextColor.RED));
+            return true;
+        }
         switch (sub) {
+            case "", "items", "browse" -> {
+                if (sender instanceof Player p) menus.browser(p, "all", 0);
+                else info(sender);
+            }
             case "reload" -> {
                 sender.sendMessage("Reloading...");
                 Bukkit.getAsyncScheduler().runNow(this, task -> reload(sender));
@@ -388,15 +419,113 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
                 if (target == null) sender.sendMessage("Usage: /nr pack <player>");
                 else target.getScheduler().run(this, task -> send(target), null);
             }
-            case "selftest" -> selftest(sender);
-            default -> {
-                PackServer.Pack current = pack;
-                sender.sendMessage("NexoRaxen " + getPluginMeta().getVersion() + ": " + content.items.size() + " items, "
-                        + content.glyphs.size() + " glyphs, pack " + (current == null ? "not built" : current.hash()));
-                sender.sendMessage("/nr reload | give <player> <item> [amount] | list | pack [player] | selftest");
+            case "stat" -> statCommand(sender, args);
+            case "selftest" -> {
+                if (args.length > 2 && args[1].equalsIgnoreCase("title")) titleTest(args[2]);
+                else selftest(sender);
             }
+            default -> info(sender);
         }
         return true;
+    }
+
+    private void info(CommandSender sender) {
+        PackServer.Pack current = pack;
+        sender.sendMessage("NexoRaxen " + getPluginMeta().getVersion() + ": " + content.items.size() + " items, "
+                + content.glyphs.size() + " glyphs, " + content.huds.size() + " HUDs, " + content.menus.size()
+                + " menus, pack " + (current == null ? "not built" : current.hash()));
+        sender.sendMessage("/nr (item browser) | menu <name> | hud [name] [on|off] | give <player> <item> [amount]");
+        sender.sendMessage("/nr list | pack [player] | stat <player> <name> <set|add|get> [value] | reload | selftest");
+    }
+
+    private void menuCommand(CommandSender sender, String[] args) {
+        boolean admin = sender.hasPermission("nexoraxen.admin");
+        if (args.length < 2) {
+            sender.sendMessage(admin ? "Menus: " + String.join(", ", content.menus.keySet()) : "Usage: /nr menu <name>");
+            return;
+        }
+        Content.Menu menu = content.menus.get(args[1].toLowerCase(Locale.ROOT));
+        Player target = args.length > 2 && admin ? Bukkit.getPlayerExact(args[2])
+                : sender instanceof Player p ? p : null;
+        if (menu == null || target == null) {
+            sender.sendMessage(menu == null ? "Unknown menu: " + args[1] : "Usage: /nr menu <name> <player>");
+            return;
+        }
+        String needed = menu.permission != null ? menu.permission : "nexoraxen.menu." + menu.id;
+        if (!admin && !menu.open && !sender.hasPermission(needed)) {
+            sender.sendMessage(Component.text("You don't have permission to open that menu.", NamedTextColor.RED));
+            return;
+        }
+        target.getScheduler().run(this, task -> menus.open(target, menu.id), null);
+    }
+
+    private void hudCommand(CommandSender sender, String[] args) {
+        boolean admin = sender.hasPermission("nexoraxen.admin");
+        Player target = args.length > 3 && admin ? Bukkit.getPlayerExact(args[3])
+                : sender instanceof Player p ? p : null;
+        if (target == null) {
+            sender.sendMessage("Usage: /nr hud <name> <on|off> <player>");
+            return;
+        }
+        if (args.length < 2) {
+            target.getScheduler().run(this, task -> menus.hudList(target), null);
+            return;
+        }
+        Content.Hud hud = content.huds.values().stream()
+                .filter(h -> h.id.equalsIgnoreCase(args[1])).findFirst().orElse(null);
+        if (hud == null) {
+            sender.sendMessage("Unknown HUD: " + args[1]);
+            return;
+        }
+        target.getScheduler().run(this, task -> {
+            if (!admin && !huds.allowed(target, hud)) {
+                sender.sendMessage("You don't have permission for that HUD.");
+                return;
+            }
+            boolean on = args.length > 2 ? args[2].equalsIgnoreCase("on") : !huds.enabled(target, hud);
+            huds.toggle(target, hud, on);
+            sender.sendMessage("HUD " + hud.id + " is now " + (on ? "on" : "off"));
+        }, null);
+    }
+
+    /** Sets the values that image HUDs show, like /iaplayerstat. */
+    private void statCommand(CommandSender sender, String[] args) {
+        String usage = "Usage: /nr stat <player> <name> <set|add|get> [value]";
+        if (args.length < 4) {
+            sender.sendMessage(usage);
+            return;
+        }
+        String action = args[3].toLowerCase(Locale.ROOT);
+        double amount = 0;
+        if (!action.equals("get")) {
+            try {
+                amount = Double.parseDouble(args.length > 4 ? args[4] : "");
+            } catch (NumberFormatException e) {
+                sender.sendMessage(usage);
+                return;
+            }
+        }
+        Player target = Bukkit.getPlayerExact(args[1]);
+        if (target == null) {
+            sender.sendMessage("That player is not online.");
+            return;
+        }
+        double value = amount;
+        target.getScheduler().run(this, task -> {
+            double current = huds.stat(target, args[2]);
+            double result = action.equals("set") ? value : action.equals("add") ? current + value : current;
+            if (!action.equals("get")) huds.setStat(target, args[2], result);
+            sender.sendMessage(args[2] + " = " + Huds.number(result));
+        }, null);
+    }
+
+    /** Diagnostic: opens a plain inventory whose title still has tags, as another plugin's menu would. */
+    private void titleTest(String name) {
+        Player target = Bukkit.getPlayerExact(name);
+        if (target == null) return;
+        String glyph = content.glyphs.isEmpty() ? "" : "<glyph:" + content.glyphs.get(0).id + ">";
+        target.getScheduler().run(this, task -> target.openInventory(Bukkit.createInventory(null, 9,
+                Component.text("<shift:-8>:offset_4:" + glyph + " title test"))), null);
     }
 
     private void reload(CommandSender sender) {
@@ -464,9 +593,11 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
                     }
                 }
                 problems.addAll(recipes.check(world));
+                for (Content.Hud h : c.huds.values()) huds.render(c, h, null);
+                for (Content.Menu m : c.menus.values()) menus.check(c, m);
                 if (problems.isEmpty()) {
                     String result = "Selftest passed: " + c.items.size() + " items, " + armor + " armor, "
-                            + c.recipes.size() + " recipes";
+                            + c.recipes.size() + " recipes, " + c.huds.size() + " huds, " + c.menus.size() + " menus";
                     getLogger().info(result);
                     if (sender instanceof Player) sender.sendMessage(result);
                 } else {
@@ -507,7 +638,13 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (args.length == 1) return match(List.of("info", "reload", "give", "list", "pack", "selftest"), args[0]);
+        if (args.length == 1) {
+            return match(List.of("items", "menu", "hud", "info", "reload", "give", "list", "pack", "stat", "selftest"), args[0]);
+        }
+        if (args.length == 2 && (args[0].equalsIgnoreCase("menu") || args[0].equalsIgnoreCase("gui"))) {
+            return match(content.menus.keySet(), args[1]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("hud")) return match(content.huds.keySet(), args[1]);
         if (args.length == 3 && args[0].equalsIgnoreCase("give")) return match(content.items.keySet(), args[2]);
         return args.length == 2 && !args[0].equalsIgnoreCase("reload") ? null : List.of();
     }
