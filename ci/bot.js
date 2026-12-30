@@ -192,9 +192,9 @@ async function main () {
   // HUDs: action bar text, image HUDs in a boss bar, stats and toggling
   if (!actionBar.some(t => t.includes('HP 20'))) fail('no action bar HUD: ' + actionBar.slice(-2))
   if (!bossBar.some(t => spacing.test(t))) fail('no image HUD in a boss bar: ' + bossBar.slice(-2))
-  const before = bossBar.length
+  const barsBefore = bossBar.length
   cmd('nr stat Tester thirst set 4'); await sleep(2000)
-  if (bossBar.length <= before) fail('image HUD did not update after the stat changed')
+  if (bossBar.length <= barsBefore) fail('image HUD did not update after the stat changed')
   bot.chat('/nr hud status off'); await sleep(2000)
   actionBar.length = 0; await sleep(2000)
   if (actionBar.some(t => t.includes('HP '))) fail('HUD stayed on after turning it off')
