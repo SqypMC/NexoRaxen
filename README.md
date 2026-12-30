@@ -19,9 +19,6 @@ hosts it and sends it to players.
 
 Existing `plugins/Nexo`, `plugins/Oraxen` and `plugins/ItemsAdder` folders are also read when those plugins are not installed.
 
-## Commands (permission `nexoraxen.admin`)
-`/nr info | reload | give <player> <item> [amount] | list | pack [player] | selftest`
-
 ## Supported
 Items (name, lore, enchants, durability, stack size, custom model data), generated and custom models, bows, crossbows,
 shields/blocking and fishing rod models, note block custom blocks, basic furniture, glyphs / font images, chat emojis,
@@ -46,10 +43,39 @@ Shaped, shapeless, furnace, blasting, smoking, campfire, stonecutting and smithi
   worn or enchanted, except with the netherite upgrade or trim templates.
 - A recipe that cannot be reproduced exactly is skipped with a console warning, never made cheaper.
 
+## Item browser (1.2)
+`/nr` (or `/NexoRaxen`) opens a menu of every custom item: click for one, shift-click for a stack. The bottom row
+filters by format and has buttons for menus, HUDs, info, reload, resending the pack and the self-test.
+
+## GUIs (1.2)
+- **Textured menus:** make the background a glyph and put it in the title: `<shift:-8><glyph:my_menu>`.
+- **Your own menus:** `guis/*.yml`, opened with `/nr menu <name>`. Button commands can start with `console:`,
+  `player:`, `message:` or `open:`. Players need `nexoraxen.menu.<name>` unless the menu has `public: true`.
+- **Menus from other plugins:** `<shift:..>`, `<glyph:..>`, `:offset_..:` and ItemsAdder `:image:` tags in
+  inventory titles are replaced.
+- **PlaceholderAPI:** `%nexoraxen_<glyph>%`, `%nexoraxen_shift_-8%`, plus `%nexo_..%`, `%oraxen_..%`, `%img_..%` and
+  `%iaplayerstat_..%` when those plugins are not installed. Put `&f` before a glyph in a title.
+
+## HUDs (1.2)
+- `huds/*.yml`: text on the action bar or a boss bar, with glyphs, shifts and placeholders.
+- Oraxen `oraxen/hud.yml`.
+- ItemsAdder `huds:` of type `FRAMES` and `STATUS`. Change their values with `/nr stat <player> <name> <set|add> <value>`.
+- Players toggle with `/nr hud`. Image HUDs make **all white boss bars invisible**.
+
+## Commands
+| Command | Who |
+|---|---|
+| `/nr`, `/nr items` | admin |
+| `/nr menu <name> [player]` | menu permission |
+| `/nr hud [name] [on\|off]` | everyone |
+| `/nr give`, `list`, `pack`, `stat`, `reload`, `info`, `selftest` | admin |
+
+Admin means `nexoraxen.admin` (ops have it).
+
 ## Not supported (yet)
-Mob armor, saddles, dyeable or animated armor, brewing and anvil recipes, armor trim recipes, stacked ingredients in
-shaped recipes, `preserve`, HUDs and GUIs, string/chorus blocks, furniture barriers, seats and lights, block hardness
-and custom drop tables, custom mobs, jukebox songs.
+ItemsAdder HUD value triggers (`triggers:`), popup and compass HUDs, mob armor, saddles, dyeable or animated armor,
+brewing and anvil recipes, armor trim recipes, stacked ingredients in shaped recipes, `preserve`, string/chorus
+blocks, furniture barriers, seats and lights, block hardness and custom drop tables, custom mobs, jukebox songs.
 
 Blocks and items already made by Nexo, Oraxen or ItemsAdder are not converted: NexoRaxen assigns its own note block
 states (saved in `data.yml`, keep that file).

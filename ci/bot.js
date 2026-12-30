@@ -5,7 +5,7 @@ const { Vec3 } = require('vec3')
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const cmd = c => console.log('CMD ' + c)
 const fail = message => { console.log('FAIL ' + message); process.exit(1) }
-setTimeout(() => fail('timeout'), 240000)
+setTimeout(() => fail('timeout'), 360000)
 
 const bot = mineflayer.createBot({ host: '127.0.0.1', port: 25565, username: 'Tester', version: '1.21.4', auth: 'offline' })
 let packOffered = false
@@ -13,6 +13,11 @@ const messages = []
 let drops = 0
 bot.on('resourcePack', () => { packOffered = true; bot.acceptResourcePack() })
 bot.on('messagestr', m => messages.push(m))
+const actionBar = []
+const bossBar = []
+bot._client.on('action_bar', p => actionBar.push(JSON.stringify(p)))
+bot._client.on('system_chat', p => { if (p.isActionBar) actionBar.push(JSON.stringify(p)) })
+bot._client.on('boss_bar', p => bossBar.push(JSON.stringify(p)))
 bot.on('entitySpawn', e => { if (e.name === 'item') drops++ })
 bot.on('error', e => fail('error ' + e.stack))
 bot.on('kicked', r => fail('kicked ' + JSON.stringify(r)))
@@ -142,6 +147,60 @@ async function main () {
   if (slot(3)) fail('vanilla chestplate was accepted by the custom smithing recipe')
   console.log('smithing blocked for the vanilla item')
   bot.closeWindow(bot.currentWindow); await sleep(1000)
+
+  // item browser: the bare command, in any capitalisation
+  if (bot.currentWindow) bot.closeWindow(bot.currentWindow)
+  cmd('clear Tester'); await sleep(1500)
+  const opened = async action => {
+    const event = new Promise(resolve => bot.once('windowOpen', resolve))
+    action()
+    const window = await Promise.race([event, sleep(6000)])
+    if (!window) fail('no window opened')
+    await sleep(1000)
+    return window
+  }
+  const titleOf = window => JSON.stringify(window.title)
+  const spacing = /[\uF801-\uF82F]/
+
+  let view = await opened(() => bot.chat('/NexoRaxen'))
+  if (!titleOf(view).includes('NexoRaxen items')) fail('browser title ' + titleOf(view))
+  if (!view.slots[0] || !view.slots[53]) fail('browser is missing items or buttons')
+  await bot.clickWindow(0, 0, 0); await sleep(1500)
+  if (bot.currentWindow.items().length !== 1) fail('browser gave ' + bot.currentWindow.items().length + ' items')
+  console.log('item browser opened with /NexoRaxen and gave an item')
+
+  view = await opened(() => bot.clickWindow(48, 0, 0))
+  if (!titleOf(view).includes('NexoRaxen HUDs')) fail('HUD list title ' + titleOf(view))
+  bot.closeWindow(view); await sleep(1000)
+  console.log('HUD list opened from the browser')
+
+  cmd('clear Tester'); await sleep(1500)
+  view = await opened(() => bot.chat('/nr menu shop'))
+  if (titleOf(view).includes('<') || !spacing.test(titleOf(view))) fail('menu title ' + titleOf(view))
+  await bot.clickWindow(4, 0, 0); await sleep(2500)
+  if (!bot.inventory.items().some(i => i.name === 'diamond')) {
+    fail('menu button did not run its command: ' + bot.inventory.items().map(i => i.name))
+  }
+  console.log('custom menu opened and its button worked')
+
+  view = await opened(() => cmd('nr selftest title Tester'))
+  const other = titleOf(view)
+  if (/<shift|<glyph|:offset_/.test(other) || !spacing.test(other)) fail('title tags not replaced: ' + other)
+  bot.closeWindow(view); await sleep(1500)
+  console.log('tags replaced in a title from outside the plugin')
+
+  // HUDs: action bar text, image HUDs in a boss bar, stats and toggling
+  if (!actionBar.some(t => t.includes('HP 20'))) fail('no action bar HUD: ' + actionBar.slice(-2))
+  if (!bossBar.some(t => spacing.test(t))) fail('no image HUD in a boss bar: ' + bossBar.slice(-2))
+  const before = bossBar.length
+  cmd('nr stat Tester thirst set 4'); await sleep(2000)
+  if (bossBar.length <= before) fail('image HUD did not update after the stat changed')
+  bot.chat('/nr hud status off'); await sleep(2000)
+  actionBar.length = 0; await sleep(2000)
+  if (actionBar.some(t => t.includes('HP '))) fail('HUD stayed on after turning it off')
+  console.log('HUDs shown, updated and toggled')
+  cmd('papi parse Tester PAPI[%nexoraxen_shift_-8%][%nexo_nexo_smile%][%img_iasmile%][%iaplayerstat_thirst%]END')
+  await sleep(2000)
 
   bot.chat('hello :nrsmile:')
   await sleep(2000)

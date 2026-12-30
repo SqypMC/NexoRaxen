@@ -217,6 +217,86 @@ dictionary:
     put(ia + "textures/lamps/lamp.png", red)
     put(ia + "sounds/pop.ogg", b"OggS")
     armor_and_recipes(red)
+    huds_and_menus(red)
+
+
+def huds_and_menus(red):
+    p = "plugins/NexoRaxen/"
+    put(p + "nexo/glyphs/gui.yml", """
+shop_bg:
+  texture: custom/ruby
+  ascent: 13
+  height: 16
+""")
+    put(p + "guis/shop.yml", """
+shop:
+  title: "<shift:-8><glyph:shop_bg><shift:-10>Shop"
+  rows: 1
+  items:
+    "4":
+      item: ruby
+      name: "<red>Buy a diamond"
+      commands: ["console: give %player% diamond 1"]
+      close: true
+""")
+    for example in ["guis/example.yml", "huds/example.yml"]:
+        with open(os.path.join(ROOT, "src/main/resources", example), encoding="utf-8") as f:
+            put(p + example, f.read())
+    put(p + "huds/test.yml", """
+status:
+  type: actionbar
+  text: "HP %health% <glyph:nexo_smile><shift:-4>"
+  update_ticks: 10
+""")
+    put(p + "oraxen/hud.yml", """
+update_time_in_ticks: 20
+huds:
+  coins:
+    display_text: "<shift:20>Coins %nexoraxen_stat_coins%"
+    enabled_by_default: false
+""")
+    ia = p + "itemsadder/contents/myitems/"
+    put(ia + "configs/huds.yml", """
+info:
+  namespace: myitems
+huds:
+  example_hud:
+    enabled: true
+    show: {auto: true, creative: true}
+    type: FRAMES
+    x_position_pixels: 120
+    value: {player_stat_name: example_stat, start: 0, min: 0, max: 1}
+    images:
+      frames: [myitems:frame_0, myitems:frame_1]
+  thirst_bar:
+    enabled: true
+    show: {auto: true, creative: true}
+    type: STATUS
+    x_position_pixels: 10
+    direction: LEFT
+    value: {player_stat_name: thirst, start: 10, min: 0, max: 10}
+    images:
+      positive: myitems:thirst_pos
+      half: myitems:thirst_half
+      negative: myitems:thirst_neg
+font_images:
+  frame_0: {path: hud/a.png, y_position: -15}
+  frame_1: {path: hud/b.png, y_position: -15}
+  thirst_pos: {path: hud/a.png, y_position: -15}
+  thirst_half: {path: hud/b.png, y_position: -15}
+  thirst_neg: {path: hud/c.png, y_position: -15}
+""")
+    for name in ["a", "b", "c"]:
+        put(ia + f"textures/hud/{name}.png", red)
+
+
+def download_papi():
+    loader = "folia" if project == "folia" else "paper"
+    url = ("https://api.modrinth.com/v2/project/placeholderapi/version?loaders=%5B%22" + loader
+           + "%22%5D&game_versions=%5B%22" + version + "%22%5D")
+    found = json.loads(get(url))
+    put("plugins/PlaceholderAPI.jar", get(found[0]["files"][0]["url"]))
+    print("PAPI", found[0]["version_number"], flush=True)
 
 
 def armor_and_recipes(red):
@@ -439,7 +519,7 @@ def send(command):
 
 def selftest(mark):
     found = wait_for(r"Selftest (passed|failed).*", 60, mark)
-    assert found.group(0).startswith("Selftest passed: 22 items, 8 armor, 15 recipes"), found.group(0)
+    assert found.group(0).startswith("Selftest passed: 22 items, 8 armor, 15 recipes, 5 huds, 2 menus"), found.group(0)
 
 
 def validate(data):
@@ -494,7 +574,10 @@ def validate(data):
     custom = [k for k, v in states.items() if v["model"] != "minecraft:block/note_block"]
     assert len(custom) == 3, f"expected 3 custom block states, got {custom}"
     chars = json.loads(z.read("assets/minecraft/font/default.json"))["providers"]
-    assert len(chars) == 3, f"expected 3 glyphs, got {len(chars)}"
+    bitmaps = [c for c in chars if c["type"] == "bitmap"]
+    assert len(bitmaps) == 9, f"expected 9 glyphs, got {len(bitmaps)}"
+    assert any(c["type"] == "space" for c in chars), "no spacing characters in the font"
+    assert "assets/minecraft/textures/gui/sprites/boss_bar/white_background.png" in names, "HUD boss bar not hidden"
     equipment = ["assets/nexoraxen/equipment/ruby.json", "assets/nexoraxen/equipment/sky_elytra.json",
                  "assets/oraxen/equipment/emerald.json", "assets/myitems/equipment/jade.json",
                  "assets/myitems/equipment/old.json"]
@@ -524,6 +607,8 @@ os.makedirs(RUN)
 server_files()
 fixtures()
 download_server()
+if run_bot:
+    download_papi()
 server = subprocess.Popen(["java", "-Xmx2G", "-jar", "server.jar", "--nogui"], cwd=RUN, text=True,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
@@ -537,7 +622,7 @@ def pump():
 threading.Thread(target=pump, daemon=True).start()
 try:
     wait_for(r"Done \(", 600)
-    wait_for(r"Loaded 22 items, 3 blocks, 3 furniture, 3 glyphs, 3 sounds, 8 armor, 15 recipes", 5)
+    wait_for(r"Loaded 22 items, 3 blocks, 3 furniture, 9 glyphs, 3 sounds, 8 armor, 15 recipes, 5 huds, 2 menus", 5)
     mark = len(lines)
     send("nr selftest")
     selftest(mark)
@@ -565,6 +650,8 @@ try:
         assert bot.wait(30) == 0, "bot test failed"
         wait_for("<Tester> hello [\ue000-\uf8ff]", 10)
         print("CHAT EMOJI OK", flush=True)
+        wait_for(r"PAPI\[\uf804\]\[[\ue000-\uf8ff]\]\[.*[\ue000-\uf8ff].*\]\[4\]END", 10)
+        print("PLACEHOLDERS OK", flush=True)
 finally:
     if server.poll() is None:
         send("stop")
