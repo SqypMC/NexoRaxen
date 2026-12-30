@@ -1,0 +1,13 @@
+# Custom menus. Open with: /nr menu example
+# Permission: nexoraxen.menu.example (ops have it). Add "public: true" to open it to everyone.
+# For a textured background, add a glyph and use: title: "<shift:-8><glyph:my_background>"
+example:
+  title: "Example menu"
+  rows: 3
+  items:
+    "13":
+      item: DIAMOND
+      name: "<aqua>Click me"
+      lore: ["<gray>A material or a custom item id"]
+      commands: ["message: <green>It works, %player%!"]
+      close: true

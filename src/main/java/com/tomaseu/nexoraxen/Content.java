@@ -57,6 +57,8 @@ final class Content {
         String id, format, texture, permission, chars;
         String font = "minecraft:default";
         int ascent = 8, height = 8, rows = 1, columns = 1;
+        /** Width on screen in pixels, filled in while the pack is built. */
+        int advance = 9;
         final List<String> placeholders = new ArrayList<>();
     }
 
@@ -82,6 +84,30 @@ final class Content {
 
     final List<RecipeDef> recipes = new ArrayList<>();
 
+    static final class Hud {
+        String id, format, text, permission, stat, positive, half, negative;
+        /** TEXT, FRAMES or STATUS. */
+        String type = "TEXT";
+        String color = "PURPLE";
+        boolean bossbar, hideBar, spectator, leftward;
+        boolean enabledByDefault = true, inWater = true, creative = true, riding = true;
+        int ticks = 10, x;
+        double start, min, max = 10;
+        final List<String> frames = new ArrayList<>(), worlds = new ArrayList<>();
+    }
+
+    static final class Menu {
+        String id, title, permission;
+        boolean open;
+        int rows = 3;
+        final Map<Integer, Button> buttons = new LinkedHashMap<>();
+    }
+
+    record Button(String item, int amount, String name, List<String> lore, List<String> commands, boolean close) {}
+
+    final Map<String, Hud> huds = new LinkedHashMap<>();
+    final Map<String, Menu> menus = new LinkedHashMap<>();
+
     CustomItem find(String name) {
         CustomItem exact = items.get(name);
         if (exact != null) return exact;
@@ -93,6 +119,7 @@ final class Content {
 
     Glyph glyph(String id) {
         for (Glyph g : glyphs) if (g.id.equalsIgnoreCase(id)) return g;
+        for (Glyph g : glyphs) if (g.id.substring(g.id.indexOf(':') + 1).equalsIgnoreCase(id)) return g;
         return null;
     }
 }

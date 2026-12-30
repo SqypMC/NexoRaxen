@@ -47,6 +47,9 @@ final class Loader {
             }
         }
         external(data.resolve("external_packs"));
+        nativeHuds(data.resolve("huds"));
+        checkHuds();
+        menus(data.resolve("guis"));
         recipes();
         return content;
     }
@@ -117,6 +120,7 @@ final class Loader {
         });
         for (Path p : ymls(root.resolve("glyphs"))) glyphs(read(p), format);
         recipeFiles(root, format);
+        if (format.equals("oraxen")) oraxenHuds(root.resolve("hud.yml"));
         sounds(root.resolve("sounds.yml"));
         sounds(root.resolve("sound.yml"));
         Path pack = root.resolve("pack");
@@ -417,6 +421,7 @@ final class Loader {
                 equipment(Util.sec(y, "equipments"), ns);
                 equipment(Util.sec(y, "armors_rendering"), ns);
                 recipeCategories(Util.sec(y, "recipes"), ns);
+                itemsAdderHuds(Util.sec(y, "huds"), ns);
                 ConfigurationSection sounds = Util.sec(y, "sounds");
                 if (sounds != null) {
                     for (String key : sounds.getKeys(false)) {
@@ -937,6 +942,170 @@ final class Loader {
             default -> r.input = need(itemsAdderIngredient(Util.get(p.s, "ingredient"), ns), "ingredient");
         }
         finish(r);
+    }
+
+    // ---------------------------------------------------------------- HUDs and menus
+
+    private static boolean isTrue(ConfigurationSection s, String key) {
+        return "true".equalsIgnoreCase(Util.str(s, key));
+    }
+
+    private static boolean notFalse(ConfigurationSection s, String key) {
+        return !"false".equalsIgnoreCase(Util.str(s, key));
+    }
+
+    private static double real(ConfigurationSection s, String key, double fallback) {
+        return Util.loose(s, key) instanceof Number n ? n.doubleValue() : fallback;
+    }
+
+    private void addHud(Content.Hud h) {
+        if (content.huds.containsKey(h.id)) h.id = h.format + "/" + h.id;
+        content.huds.put(h.id, h);
+    }
+
+    private static Content.Hud hud(String id, String format) {
+        Content.Hud h = new Content.Hud();
+        h.id = id;
+        h.format = format;
+        return h;
+    }
+
+    private void nativeHuds(Path dir) {
+        for (Path p : ymls(dir)) {
+            YamlConfiguration y = read(p);
+            if (y == null) continue;
+            for (String key : y.getKeys(false)) {
+                if (!(y.get(key) instanceof ConfigurationSection s) || !notFalse(s, "enabled")) continue;
+                Content.Hud h = hud(key, "nexoraxen");
+                h.text = Util.str(s, "text");
+                if (h.text == null) {
+                    log.warning("HUD " + key + " has no text");
+                    continue;
+                }
+                h.bossbar = "bossbar".equalsIgnoreCase(Util.str(s, "type"));
+                h.permission = Util.str(s, "permission");
+                h.enabledByDefault = notFalse(s, "enabled_by_default");
+                h.inWater = !isTrue(s, "disabled_in_water");
+                h.spectator = isTrue(s, "show_in_spectator");
+                h.hideBar = isTrue(s, "hide_bar");
+                String color = Util.str(s, "color");
+                if (color != null) h.color = color;
+                h.ticks = Math.max(2, Math.min(40, number(s, "updateticks", 10)));
+                addHud(h);
+            }
+        }
+    }
+
+    private void oraxenHuds(Path file) {
+        if (!Files.isRegularFile(file)) return;
+        YamlConfiguration y = read(file);
+        if (y == null) return;
+        int ticks = number(y, "updatetimeinticks", 40);
+        ConfigurationSection huds = Util.sec(y, "huds");
+        if (ticks <= 0 || huds == null) return;
+        for (String key : huds.getKeys(false)) {
+            if (!(huds.get(key) instanceof ConfigurationSection s)) continue;
+            Content.Hud h = hud(key, "oraxen");
+            h.text = Util.str(s, "display_text");
+            if (h.text == null) continue;
+            String font = Util.str(s, "text_font");
+            if (font != null && !font.endsWith("default")) h.text = "<font:" + Util.ref(font, "minecraft") + ">" + h.text;
+            String permission = Util.str(s, "permission");
+            if (permission != null && !permission.isBlank()) h.permission = permission;
+            h.enabledByDefault = isTrue(s, "enabled_by_default");
+            h.inWater = !isTrue(s, "disabled_whilst_in_water");
+            h.spectator = isTrue(s, "enable_for_spectator_mode");
+            h.ticks = Math.max(2, Math.min(40, ticks));
+            addHud(h);
+        }
+    }
+
+    private void itemsAdderHuds(ConfigurationSection huds, String ns) {
+        if (huds == null) return;
+        for (String key : huds.getKeys(false)) {
+            if (!(huds.get(key) instanceof ConfigurationSection s) || !notFalse(s, "enabled")) continue;
+            Content.Hud h = hud(ns + ":" + key, "itemsadder");
+            h.type = String.valueOf(Util.str(s, "type")).toUpperCase(Locale.ROOT);
+            if (!h.type.equals("FRAMES") && !h.type.equals("STATUS")) {
+                log.warning("HUD " + h.id + ": type " + h.type + " is not supported");
+                continue;
+            }
+            h.bossbar = true;
+            h.hideBar = true;
+            h.x = number(s, "xpositionpixels", 0);
+            h.leftward = "LEFT".equalsIgnoreCase(Util.str(s, "direction"));
+            ConfigurationSection show = Util.sec(s, "show");
+            h.enabledByDefault = notFalse(show, "auto");
+            h.creative = notFalse(show, "creative");
+            h.inWater = notFalse(show, "underwater");
+            h.riding = notFalse(show, "riding");
+            h.worlds.addAll(Util.list(Util.get(s, "worlds")));
+            ConfigurationSection value = Util.sec(s, "value");
+            String stat = Util.str(value, "player_stat_name");
+            h.stat = stat == null ? key : stat;
+            h.start = real(value, "start", 0);
+            h.min = real(value, "min", 0);
+            h.max = real(value, "max", 10);
+            ConfigurationSection images = Util.sec(s, "images");
+            for (String frame : Util.list(Util.get(images, "frames"))) h.frames.add(frame.contains(":") ? frame : ns + ":" + frame);
+            h.positive = image(images, "positive", ns);
+            h.half = image(images, "half", ns);
+            h.negative = image(images, "negative", ns);
+            addHud(h);
+        }
+    }
+
+    private static String image(ConfigurationSection images, String key, String ns) {
+        String id = Util.str(images, key);
+        return id == null || id.contains(":") ? id : ns + ":" + id;
+    }
+
+    private void checkHuds() {
+        content.huds.values().removeIf(h -> {
+            if (h.type.equals("TEXT")) return false;
+            boolean frames = h.type.equals("FRAMES");
+            List<String> wanted = frames ? h.frames
+                    : Stream.of(h.positive, h.half, h.negative).filter(Objects::nonNull).toList();
+            List<String> missing = wanted.stream().filter(id -> content.glyph(id) == null).toList();
+            if (missing.isEmpty() && (frames ? !h.frames.isEmpty() : h.positive != null)) return false;
+            log.warning("HUD " + h.id + " skipped, missing font images " + missing);
+            return true;
+        });
+    }
+
+    private void menus(Path dir) {
+        for (Path p : ymls(dir)) {
+            YamlConfiguration y = read(p);
+            if (y == null) continue;
+            for (String key : y.getKeys(false)) {
+                if (!(y.get(key) instanceof ConfigurationSection s)) continue;
+                Content.Menu m = new Content.Menu();
+                m.id = key.toLowerCase(Locale.ROOT);
+                String title = Util.str(s, "title");
+                m.title = title == null ? key : title;
+                m.permission = Util.str(s, "permission");
+                m.open = isTrue(s, "public");
+                m.rows = Math.max(1, Math.min(6, number(s, "rows", 3)));
+                ConfigurationSection items = Util.sec(s, "items");
+                if (items != null) {
+                    for (String slot : items.getKeys(false)) {
+                        if (!(items.get(slot) instanceof ConfigurationSection b)) continue;
+                        if (!slot.matches("\\d{1,2}") || Integer.parseInt(slot) >= m.rows * 9) {
+                            log.warning("Menu " + key + ": " + slot + " is not a slot of this menu");
+                            continue;
+                        }
+                        String item = Util.str(b, "item");
+                        if (item != null && content.find(item) == null && Material.matchMaterial(item) == null) {
+                            log.warning("Menu " + key + ": unknown item " + item);
+                        }
+                        m.buttons.put(Integer.parseInt(slot), new Content.Button(item, number(b, "amount", 1),
+                                Util.str(b, "name"), Util.list(Util.get(b, "lore")),
+                                Util.list(Util.get(b, "commands")), isTrue(b, "close")));
+                    }
+                }
+                content.menus.put(m.id, m);
+            }
+        }
     }
 
     // ---------------------------------------------------------------- shared

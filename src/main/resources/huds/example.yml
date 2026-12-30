@@ -1,0 +1,7 @@
+# HUDs. Turn this one on with: /nr hud example on
+# type: actionbar or bossbar. Glyphs: <glyph:id>, spacing: <shift:-8>
+example:
+  type: actionbar
+  text: "<gray>HP <red>%health%<gray>  Food <gold>%food%"
+  enabled_by_default: false
+  update_ticks: 10
