@@ -188,10 +188,12 @@ async function main () {
   view = await opened(() => bot.chat('/nr menu shop'))
   if (titleOf(view).includes('<') || !spacing.test(titleOf(view))) fail('menu title ' + titleOf(view))
   await bot.clickWindow(4, 0, 0); await sleep(2500)
-  if (!bot.inventory.items().some(i => i.name === 'diamond')) {
-    fail('menu button did not run its command: ' + bot.inventory.items().map(i => i.name))
-  }
-  console.log('custom menu opened and its button worked')
+  if (bot.currentWindow) fail('the menu button did not close the menu')
+  // open another window so the server resends the whole inventory
+  view = await opened(() => bot.chat('/nr'))
+  if (!view.items().some(i => i.name === 'diamond')) fail('menu button did not run its command: ' + view.items().map(i => i.name))
+  bot.closeWindow(view); await sleep(1000)
+  console.log('custom menu opened, its button ran the command and closed it')
 
   view = await opened(() => cmd('nr selftest title Tester'))
   const other = titleOf(view)
