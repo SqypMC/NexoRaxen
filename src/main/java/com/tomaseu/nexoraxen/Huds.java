@@ -1,22 +1,33 @@
 package com.tomaseu.nexoraxen;
 
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.FoodLevelChangeEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,9 +41,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Shows HUDs on the action bar or a boss bar and remembers each player's choices. */
+/** Shows HUDs, remembers each player's choices and values, and runs ItemsAdder's HUD triggers. */
 final class Huds implements Listener {
     private static final Pattern STAT = Pattern.compile("%(?:nexoraxen_stat|iaplayerstat)_([^%\\s]+)%");
+    private static final Map<String, Integer> SPACING = Shift.advances();
 
     private static final class State {
         int tick;
@@ -57,55 +69,55 @@ final class Huds implements Listener {
         states.remove(e.getPlayer().getUniqueId());
     }
 
-    /** Runs on the player's own scheduler, so it works on Folia. */
+    /** Runs every 2 ticks on the player's own scheduler, so it works on Folia. */
     void start(Player player) {
         State state = new State();
         states.put(player.getUniqueId(), state);
         player.getScheduler().runAtFixedRate(plugin, task -> {
-            if (states.get(player.getUniqueId()) != state) task.cancel();
-            else tick(player, state);
+            if (states.get(player.getUniqueId()) != state) {
+                task.cancel();
+            } else {
+                triggers(player);
+                show(player, state);
+            }
         }, null, 10, 2);
     }
 
-    private void tick(Player player, State state) {
+    // ---------------------------------------------------------------- display
+
+    private void show(Player player, State state) {
         Content c = plugin.content;
         state.tick += 2;
         int interval = 40;
         for (Content.Hud h : c.huds.values()) interval = Math.min(interval, h.ticks);
         if (state.tick % Math.max(2, interval - interval % 2) != 0) return;
 
-        List<Component> actionBar = new ArrayList<>();
+        List<Component> texts = new ArrayList<>();
         List<Component> images = new ArrayList<>();
-        Map<String, Component> texts = new LinkedHashMap<>();
+        Map<String, Component> bars = new LinkedHashMap<>();
         Map<String, BossBar.Color> colors = new HashMap<>();
         for (Content.Hud h : c.huds.values()) {
             if (!visible(player, h)) continue;
             Component out = render(c, h, player);
-            if (!h.bossbar) {
-                actionBar.add(out);
-            } else if (!h.type.equals("TEXT")) {
+            if (!h.type.equals("TEXT")) {
                 images.add(out);
+            } else if (!h.bossbar) {
+                texts.add(out);
             } else {
-                texts.put(h.id, out);
-                colors.put(h.id, h.hideBar ? BossBar.Color.WHITE : color(h.color));
+                bars.put(h.id, out);
+                colors.put(h.id, color(h.color));
             }
         }
 
-        if (!actionBar.isEmpty()) {
-            player.sendActionBar(Component.join(JoinConfiguration.separator(Component.text("  ")), actionBar));
+        Component line = line(c, texts, images);
+        if (line != null) {
+            player.sendActionBar(line);
             state.actionBar = true;
         } else if (state.actionBar) {
             player.sendActionBar(Component.empty());
             state.actionBar = false;
         }
 
-        // All image HUDs share one bar, so their height on screen does not depend on each other.
-        Map<String, Component> bars = new LinkedHashMap<>();
-        if (!images.isEmpty()) {
-            bars.put("_images", Component.join(JoinConfiguration.noSeparators(), images));
-            colors.put("_images", BossBar.Color.WHITE);
-        }
-        bars.putAll(texts);
         state.bars.entrySet().removeIf(e -> {
             if (bars.containsKey(e.getKey())) return false;
             player.hideBossBar(e.getValue());
@@ -122,6 +134,54 @@ final class Huds implements Listener {
                 bar.color(colors.get(key));
             }
         });
+    }
+
+    /** One action bar line holding the text HUDs and the image HUDs. */
+    private static Component line(Content c, List<Component> texts, List<Component> images) {
+        Component text = texts.isEmpty() ? null
+                : Component.join(JoinConfiguration.separator(Component.text("  ")), texts);
+        if (images.isEmpty()) return text;
+        List<Component> parts = new ArrayList<>(images);
+        if (text != null) {
+            // Images are measured from the screen centre, so the text beside them must not widen the line.
+            int width = width(c, text, Key.key("minecraft:default"), false);
+            parts.add(Component.text(Shift.of(-(width / 2))));
+            parts.add(text);
+            parts.add(Component.text(Shift.of(-(width - width / 2))));
+        }
+        return Component.join(JoinConfiguration.noSeparators(), parts);
+    }
+
+    private static int width(Content c, Component part, Key font, boolean bold) {
+        Key used = part.style().font() == null ? font : part.style().font();
+        TextDecoration.State decoration = part.style().decoration(TextDecoration.BOLD);
+        boolean heavy = decoration == TextDecoration.State.NOT_SET ? bold : decoration == TextDecoration.State.TRUE;
+        int total = 0;
+        if (part instanceof TextComponent text) {
+            for (int point : text.content().codePoints().toArray()) {
+                total += advance(c, point, used.asString()) + (heavy ? 1 : 0);
+            }
+        }
+        for (Component child : part.children()) total += width(c, child, used, heavy);
+        return total;
+    }
+
+    /** Character widths of Minecraft's default font; glyphs and spacing characters are known exactly. */
+    private static int advance(Content c, int point, String font) {
+        Integer spacing = SPACING.get(Character.toString(point));
+        if (spacing != null) return spacing;
+        if (point >= 128) {
+            for (Content.Glyph g : c.glyphs) {
+                if (g.font.equals(font) && g.chars.indexOf(point) >= 0) return g.advance;
+            }
+            return 6;
+        }
+        if ("!',.:;i|".indexOf(point) >= 0) return 2;
+        if ("`l".indexOf(point) >= 0) return 3;
+        if (" \"()*I[]t{}".indexOf(point) >= 0) return 4;
+        if ("<>fk".indexOf(point) >= 0) return 5;
+        if ("@~".indexOf(point) >= 0) return 7;
+        return 6;
     }
 
     private static BossBar.Color color(String name) {
@@ -197,6 +257,105 @@ final class Huds implements Listener {
         return value == Math.rint(value) ? String.valueOf((long) value) : String.valueOf(value);
     }
 
+    // ---------------------------------------------------------------- triggers
+
+    private NamespacedKey diedKey() {
+        return new NamespacedKey(plugin, "died");
+    }
+
+    private double value(Player player, Content.Hud h) {
+        return Math.max(h.min, Math.min(h.max, saved(player, h.stat, h.start)));
+    }
+
+    /** Triggers ignore whether the HUD is hidden by water or a mount, which only affects drawing. */
+    private boolean applies(Player player, Content.Hud h) {
+        GameMode mode = player.getGameMode();
+        return !player.isDead() && (mode == GameMode.SURVIVAL || mode == GameMode.ADVENTURE)
+                && enabled(player, h) && allowed(player, h) && worldAllowed(h.worlds, player.getWorld().getName());
+    }
+
+    private void change(Player player, Content.Hud h, Content.Trigger t) {
+        double delta = t.group().equals("decrement") ? -t.amount() : t.amount();
+        double next = Math.max(h.min, Math.min(h.max, value(player, h) + delta));
+        setStat(player, h.stat, Math.round(next * 10000) / 10000.0);
+    }
+
+    /** Counts the ticks a rule has been active, saved on the player so relogging does not reset it. */
+    private boolean due(Player player, Content.Hud h, int rule, int every) {
+        NamespacedKey key = key("timer", h.id + "_" + rule);
+        PersistentDataContainer data = player.getPersistentDataContainer();
+        int passed = data.getOrDefault(key, PersistentDataType.INTEGER, 0) + 2;
+        data.set(key, PersistentDataType.INTEGER, passed >= every ? 0 : passed);
+        return passed >= every;
+    }
+
+    private static boolean conditions(Player player, Content.Trigger t) {
+        int light = player.getEyeLocation().getBlock().getLightFromSky();
+        return light >= t.minSky() && light <= t.maxSky()
+                && (t.biome() == null || player.getLocation().getBlock().getBiome().getKey().getKey().equals(t.biome()));
+    }
+
+    static PotionEffectType effect(String name) {
+        return RegistryAccess.registryAccess().getRegistry(RegistryKey.MOB_EFFECT).get(NamespacedKey.minecraft(name));
+    }
+
+    private static void punish(Player player, Content.Trigger t) {
+        if (t.event().equals("damage")) {
+            player.damage(t.amount());
+            return;
+        }
+        PotionEffectType type = effect(t.effect());
+        if (type != null) player.addPotionEffect(new PotionEffect(type, t.duration(), t.amplifier()));
+    }
+
+    private void triggers(Player player) {
+        if (player.isDead()) return;
+        // A death flag instead of the respawn event, which Folia does not fire.
+        boolean respawned = player.getPersistentDataContainer().has(diedKey());
+        if (respawned) player.getPersistentDataContainer().remove(diedKey());
+        for (Content.Hud h : plugin.content.huds.values()) {
+            if (h.triggers.isEmpty() || !applies(player, h)) continue;
+            for (int i = 0; i < h.triggers.size(); i++) {
+                Content.Trigger t = h.triggers.get(i);
+                if (t.group().equals("on_min_value")) {
+                    if (value(player, h) <= h.min && due(player, h, i, t.every())) punish(player, t);
+                } else if (t.event().equals("respawn")) {
+                    if (respawned) change(player, h, t);
+                } else if (t.event().equals("time") && conditions(player, t) && due(player, h, i, t.every())) {
+                    change(player, h, t);
+                }
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onFood(FoodLevelChangeEvent e) {
+        if (!(e.getEntity() instanceof Player player)) return;
+        int delta = e.getFoodLevel() - player.getFoodLevel();
+        if (delta == 0) return;
+        String group = delta < 0 ? "decrement" : "increment";
+        for (Content.Hud h : plugin.content.huds.values()) {
+            if (h.triggers.isEmpty() || !applies(player, h)) continue;
+            for (Content.Trigger t : h.triggers) {
+                if (t.event().equals("food") && t.group().equals(group)) change(player, h, t);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDeath(PlayerDeathEvent e) {
+        e.getEntity().getPersistentDataContainer().set(diedKey(), PersistentDataType.BYTE, (byte) 1);
+    }
+
+    /** For the self-test: the world and registry calls the triggers make work on this server. */
+    void check(Content.Hud h, Block block) {
+        for (Content.Trigger t : h.triggers) {
+            if (t.biome() != null) block.getBiome().getKey();
+            if (t.effect() != null && effect(t.effect()) == null) throw new IllegalStateException("effect " + t.effect());
+        }
+        block.getLightFromSky();
+    }
+
     // ---------------------------------------------------------------- rendering
 
     String placeholders(Player p, String text) {
@@ -220,8 +379,7 @@ final class Huds implements Listener {
 
     Component render(Content c, Content.Hud h, Player player) {
         if (h.type.equals("TEXT")) return plugin.text(c, placeholders(player, h.text));
-        double value = player == null ? h.start : saved(player, h.stat, h.start);
-        value = Math.max(h.min, Math.min(h.max, value));
+        double value = player == null ? h.start : value(player, h);
         List<Content.Glyph> icons = new ArrayList<>();
         if (h.type.equals("FRAMES")) {
             int index = (int) Math.max(0, Math.min(h.frames.size() - 1, Math.floor(value - h.min)));

@@ -23,6 +23,7 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -67,7 +68,7 @@ final class PackBuilder {
         fonts();
         sounds();
         noteBlocks();
-        if (content.huds.values().stream().anyMatch(h -> h.bossbar && h.hideBar)) hideWhiteBossBar();
+        hideBossBarTracks();
         JsonObject meta = obj("description", description, "pack_format", 46);
         JsonArray supported = new JsonArray();
         supported.add(46);
@@ -507,12 +508,21 @@ final class PackBuilder {
         }
     }
 
-    /** Image HUDs sit in a boss bar, whose own graphics are made invisible. This affects white bars only. */
-    private void hideWhiteBossBar() throws IOException {
+    /**
+     * For text HUDs with hide_bar: only the empty track of their colour is made invisible. Their bar is
+     * never filled, while other plugins' bars of that colour still show their filled part.
+     */
+    private void hideBossBarTracks() throws IOException {
+        Set<String> colors = new HashSet<>();
+        for (Content.Hud h : content.huds.values()) {
+            if (h.bossbar && h.hideBar) colors.add(h.color.toLowerCase(Locale.ROOT));
+        }
+        colors.retainAll(List.of("pink", "blue", "red", "green", "yellow", "purple", "white"));
+        if (colors.isEmpty()) return;
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(182, 5, BufferedImage.TYPE_INT_ARGB), "png", out);
-        for (String part : new String[]{"background", "progress"}) {
-            files.put("assets/minecraft/textures/gui/sprites/boss_bar/white_" + part + ".png", out.toByteArray());
+        for (String color : colors) {
+            files.put("assets/minecraft/textures/gui/sprites/boss_bar/" + color + "_background.png", out.toByteArray());
         }
     }
 

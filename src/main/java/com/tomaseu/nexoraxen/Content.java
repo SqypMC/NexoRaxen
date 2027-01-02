@@ -84,6 +84,10 @@ final class Content {
 
     final List<RecipeDef> recipes = new ArrayList<>();
 
+    /** An ItemsAdder HUD rule: group is decrement, increment or on_min_value. */
+    record Trigger(String group, String event, int every, int minSky, int maxSky, String biome, double amount,
+                   String effect, int amplifier, int duration) {}
+
     static final class Hud {
         String id, format, text, permission, stat, positive, half, negative;
         /** TEXT, FRAMES or STATUS. */
@@ -94,6 +98,7 @@ final class Content {
         int ticks = 10, x;
         double start, min, max = 10;
         final List<String> frames = new ArrayList<>(), worlds = new ArrayList<>();
+        final List<Trigger> triggers = new ArrayList<>();
     }
 
     static final class Menu {

@@ -156,8 +156,10 @@ final class Menus implements Listener {
             if (slot >= 45) break;
             if (!plugin.huds.allowed(p, h)) continue;
             boolean on = plugin.huds.enabled(p, h);
+            boolean locked = !h.triggers.isEmpty() && !p.hasPermission("nexoraxen.admin");
             button(view, slot++, icon(on ? Material.LIME_DYE : Material.GRAY_DYE, h.id,
-                    on ? "On, click to turn off" : "Off, click to turn on"), e -> {
+                    locked ? "Part of the gameplay" : on ? "On, click to turn off" : "Off, click to turn on"), e -> {
+                if (locked) return;
                 plugin.huds.toggle(p, h, !on);
                 later(p, () -> hudList(p));
             });

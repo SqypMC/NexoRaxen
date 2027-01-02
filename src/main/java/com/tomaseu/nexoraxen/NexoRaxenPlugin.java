@@ -482,6 +482,11 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
                 sender.sendMessage("You don't have permission for that HUD.");
                 return;
             }
+            // Otherwise players could switch off thirst and similar mechanics.
+            if (!admin && !hud.triggers.isEmpty()) {
+                sender.sendMessage("That HUD is part of the gameplay, only an admin can turn it off.");
+                return;
+            }
             boolean on = args.length > 2 ? args[2].equalsIgnoreCase("on") : !huds.enabled(target, hud);
             huds.toggle(target, hud, on);
             sender.sendMessage("HUD " + hud.id + " is now " + (on ? "on" : "off"));
@@ -593,7 +598,10 @@ public final class NexoRaxenPlugin extends JavaPlugin implements TabExecutor {
                     }
                 }
                 problems.addAll(recipes.check(world));
-                for (Content.Hud h : c.huds.values()) huds.render(c, h, null);
+                for (Content.Hud h : c.huds.values()) {
+                    huds.render(c, h, null);
+                    huds.check(h, spawn.getBlock());
+                }
                 for (Content.Menu m : c.menus.values()) menus.check(c, m);
                 if (problems.isEmpty()) {
                     String result = "Selftest passed: " + c.items.size() + " items, " + armor + " armor, "

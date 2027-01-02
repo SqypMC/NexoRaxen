@@ -989,7 +989,7 @@ final class Loader {
                 h.spectator = isTrue(s, "show_in_spectator");
                 h.hideBar = isTrue(s, "hide_bar");
                 String color = Util.str(s, "color");
-                if (color != null) h.color = color;
+                h.color = color != null ? color : h.hideBar ? "WHITE" : "PURPLE";
                 h.ticks = Math.max(2, Math.min(40, number(s, "updateticks", 10)));
                 addHud(h);
             }
@@ -1030,8 +1030,6 @@ final class Loader {
                 log.warning("HUD " + h.id + ": type " + h.type + " is not supported");
                 continue;
             }
-            h.bossbar = true;
-            h.hideBar = true;
             h.x = number(s, "xpositionpixels", 0);
             h.leftward = "LEFT".equalsIgnoreCase(Util.str(s, "direction"));
             ConfigurationSection show = Util.sec(s, "show");
@@ -1046,6 +1044,7 @@ final class Loader {
             h.start = real(value, "start", 0);
             h.min = real(value, "min", 0);
             h.max = real(value, "max", 10);
+            triggers(h, Util.sec(value, "triggers"));
             ConfigurationSection images = Util.sec(s, "images");
             for (String frame : Util.list(Util.get(images, "frames"))) h.frames.add(frame.contains(":") ? frame : ns + ":" + frame);
             h.positive = image(images, "positive", ns);
@@ -1053,6 +1052,65 @@ final class Loader {
             h.negative = image(images, "negative", ns);
             addHud(h);
         }
+    }
+
+    private void triggers(Content.Hud h, ConfigurationSection all) {
+        if (all == null) return;
+        for (String group : all.getKeys(false)) {
+            if (!(all.get(group) instanceof ConfigurationSection rules)) continue;
+            for (String name : rules.getKeys(false)) {
+                if (!(rules.get(name) instanceof ConfigurationSection rule)) continue;
+                Content.Trigger t = trigger(group.toLowerCase(Locale.ROOT), name.toLowerCase(Locale.ROOT), rule);
+                if (t == null) log.warning("HUD " + h.id + ": trigger " + group + "." + name + " is not supported or incomplete");
+                else h.triggers.add(t);
+            }
+        }
+    }
+
+    /** ItemsAdder rule names may carry a suffix, such as generic_over_time_60_minutes_inside. */
+    private static Content.Trigger trigger(String group, String name, ConfigurationSection rule) {
+        String event = null;
+        if (group.equals("decrement") || group.equals("increment")) {
+            if (name.startsWith("generic_over_time") || name.startsWith("biome_over_time")) event = "time";
+            else if (name.startsWith("food_level_change")) event = "food";
+            else if (name.startsWith("player_respawn")) event = "respawn";
+        } else if (group.equals("on_min_value")) {
+            if (name.startsWith("damage_player")) event = "damage";
+            else if (name.startsWith("potion_effect")) event = "effect";
+        }
+        if (event == null) return null;
+        int every = number(rule, "everyticks", 0);
+        if ((event.equals("time") || group.equals("on_min_value")) && every <= 0) return null;
+        String biome = Util.str(rule, "biome");
+        if (name.startsWith("biome_over_time") && biome == null) return null;
+        String effect = null;
+        if (event.equals("effect")) {
+            effect = effectName(Util.str(rule, "type"));
+            if (effect == null) return null;
+        }
+        return new Content.Trigger(group, event, every, number(rule, "minskylight", 0), number(rule, "maxskylight", 15),
+                biome == null ? null : Util.norm(biome).replace("minecraft:", ""),
+                real(rule, event.equals("damage") ? "damage" : "amount", 0),
+                effect, number(rule, "amplifier", 0), number(rule, "duration", 100));
+    }
+
+    /** Accepts the old Bukkit effect names that ItemsAdder configs use. */
+    private static String effectName(String type) {
+        if (type == null) return null;
+        String name = type.toLowerCase(Locale.ROOT).replace("minecraft:", "");
+        name = switch (name) {
+            case "slow" -> "slowness";
+            case "fast_digging" -> "haste";
+            case "slow_digging" -> "mining_fatigue";
+            case "increase_damage" -> "strength";
+            case "heal" -> "instant_health";
+            case "harm" -> "instant_damage";
+            case "jump" -> "jump_boost";
+            case "confusion" -> "nausea";
+            case "damage_resistance" -> "resistance";
+            default -> name;
+        };
+        return name.matches("[a-z_]+") && Huds.effect(name) != null ? name : null;
     }
 
     private static String image(ConfigurationSection images, String key, String ns) {
