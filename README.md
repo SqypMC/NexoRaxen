@@ -56,11 +56,17 @@ filters by format and has buttons for menus, HUDs, info, reload, resending the p
 - **PlaceholderAPI:** `%nexoraxen_<glyph>%`, `%nexoraxen_shift_-8%`, plus `%nexo_..%`, `%oraxen_..%`, `%img_..%` and
   `%iaplayerstat_..%` when those plugins are not installed. Put `&f` before a glyph in a title.
 
-## HUDs (1.2)
+## HUDs
 - `huds/*.yml`: text on the action bar or a boss bar, with glyphs, shifts and placeholders.
 - Oraxen `oraxen/hud.yml`.
-- ItemsAdder `huds:` of type `FRAMES` and `STATUS`. Change their values with `/nr stat <player> <name> <set|add> <value>`.
-- Players toggle with `/nr hud`. Image HUDs make **all white boss bars invisible**.
+- ItemsAdder `huds:` of type `FRAMES` and `STATUS`, drawn on the action bar as ItemsAdder does, so `y_position` values
+  land where they did before. Change values with `/nr stat <player> <name> <set|add> <value>`.
+- ItemsAdder `value.triggers`: `generic_over_time`, `biome_over_time` (with sky light), `food_level_change`,
+  `player_respawn`, and at the minimum value `damage_player` and `potion_effect`.
+- Players toggle HUDs with `/nr hud`, except HUDs with triggers, which only an admin can switch off.
+- While a HUD is on screen it overwrites other plugins' action bar messages.
+- `hide_bar: true` on your own boss bar HUD hides the empty track of its `color` (default white). Other bars of
+  that colour keep their filled part.
 
 ## Commands
 | Command | Who |
@@ -73,7 +79,7 @@ filters by format and has buttons for menus, HUDs, info, reload, resending the p
 Admin means `nexoraxen.admin` (ops have it).
 
 ## Not supported (yet)
-ItemsAdder HUD value triggers (`triggers:`), popup and compass HUDs, mob armor, saddles, dyeable or animated armor,
+Popup and compass HUDs, mob armor, saddles, dyeable or animated armor,
 brewing and anvil recipes, armor trim recipes, stacked ingredients in shaped recipes, `preserve`, string/chorus
 blocks, furniture barriers, seats and lights, block hardness and custom drop tables, custom mobs, jukebox songs.
 

@@ -247,6 +247,12 @@ status:
   type: actionbar
   text: "HP %health% <glyph:nexo_smile><shift:-4>"
   update_ticks: 10
+top:
+  type: bossbar
+  hide_bar: true
+  color: yellow
+  text: "Top"
+  enabled_by_default: false
 """)
     put(p + "oraxen/hud.yml", """
 update_time_in_ticks: 20
@@ -278,6 +284,43 @@ huds:
     images:
       positive: myitems:thirst_pos
       half: myitems:thirst_half
+      negative: myitems:thirst_neg
+  energy:
+    enabled: true
+    show: {auto: false}
+    type: STATUS
+    x_position_pixels: -91
+    value:
+      player_stat_name: energy
+      start: 10
+      min: 0
+      max: 10
+      triggers:
+        decrement:
+          generic_over_time_dark_only:
+            min_sky_light: 0
+            max_sky_light: 3
+            every_ticks: 20
+            amount: 1
+          biome_over_time_plains:
+            biome: PLAINS
+            min_sky_light: 0
+            max_sky_light: 15
+            every_ticks: 40
+            amount: 0.5
+          food_level_change:
+            amount: 5
+        increment:
+          player_respawn:
+            amount: 10
+        on_min_value:
+          potion_effect:
+            every_ticks: 20
+            type: SLOW
+            amplifier: 1
+            duration: 100
+    images:
+      positive: myitems:thirst_pos
       negative: myitems:thirst_neg
 font_images:
   frame_0: {path: hud/a.png, y_position: -15}
@@ -519,7 +562,7 @@ def send(command):
 
 def selftest(mark):
     found = wait_for(r"Selftest (passed|failed).*", 60, mark)
-    assert found.group(0).startswith("Selftest passed: 22 items, 8 armor, 15 recipes, 5 huds, 2 menus"), found.group(0)
+    assert found.group(0).startswith("Selftest passed: 22 items, 8 armor, 15 recipes, 7 huds, 2 menus"), found.group(0)
 
 
 def validate(data):
@@ -577,7 +620,9 @@ def validate(data):
     bitmaps = [c for c in chars if c["type"] == "bitmap"]
     assert len(bitmaps) == 9, f"expected 9 glyphs, got {len(bitmaps)}"
     assert any(c["type"] == "space" for c in chars), "no spacing characters in the font"
-    assert "assets/minecraft/textures/gui/sprites/boss_bar/white_background.png" in names, "HUD boss bar not hidden"
+    # only the empty track of the one boss bar text HUD's colour; image HUDs must not touch any bar
+    sprites = sorted(n for n in names if "boss_bar" in n)
+    assert sprites == ["assets/minecraft/textures/gui/sprites/boss_bar/yellow_background.png"], f"boss bar sprites: {sprites}"
     equipment = ["assets/nexoraxen/equipment/ruby.json", "assets/nexoraxen/equipment/sky_elytra.json",
                  "assets/oraxen/equipment/emerald.json", "assets/myitems/equipment/jade.json",
                  "assets/myitems/equipment/old.json"]
@@ -622,7 +667,7 @@ def pump():
 threading.Thread(target=pump, daemon=True).start()
 try:
     wait_for(r"Done \(", 600)
-    wait_for(r"Loaded 22 items, 3 blocks, 3 furniture, 9 glyphs, 3 sounds, 8 armor, 15 recipes, 5 huds, 2 menus", 5)
+    wait_for(r"Loaded 22 items, 3 blocks, 3 furniture, 9 glyphs, 3 sounds, 8 armor, 15 recipes, 7 huds, 2 menus", 5)
     mark = len(lines)
     send("nr selftest")
     selftest(mark)

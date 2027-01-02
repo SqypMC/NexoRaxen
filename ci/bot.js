@@ -5,7 +5,7 @@ const { Vec3 } = require('vec3')
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const cmd = c => console.log('CMD ' + c)
 const fail = message => { console.log('FAIL ' + message); process.exit(1) }
-setTimeout(() => fail('timeout'), 360000)
+setTimeout(() => fail('timeout'), 420000)
 
 const bot = mineflayer.createBot({ host: '127.0.0.1', port: 25565, username: 'Tester', version: '1.21.4', auth: 'offline' })
 let packOffered = false
@@ -166,6 +166,8 @@ async function main () {
   const heard = messages.length
   bot.chat('/nr'); await sleep(1500)
   bot.chat('/nr menu shop'); await sleep(2500)
+  bot.chat('/nr hud myitems:energy off'); await sleep(1500)
+  if (!messages.slice(heard).some(m => m.includes('gameplay'))) fail('a player could switch off a HUD with triggers')
   if (bot.currentWindow) fail('a player without permission opened a plugin menu')
   const refusals = messages.slice(heard).filter(m => m.includes('permission'))
   if (refusals.length < 2) fail('expected two refusals, got ' + JSON.stringify(messages.slice(heard)))
@@ -203,16 +205,46 @@ async function main () {
 
   // HUDs: action bar text, image HUDs in a boss bar, stats and toggling
   if (!actionBar.some(t => t.includes('HP 20'))) fail('no action bar HUD: ' + actionBar.slice(-2))
-  if (!bossBar.some(t => spacing.test(t))) fail('no image HUD in a boss bar: ' + bossBar.slice(-2))
-  const barsBefore = bossBar.length
+  // image HUDs share the action bar, as in ItemsAdder: no boss bar may appear
+  const icons = line => (line.match(/[\uE000-\uF800]/g) || []).length
+  if (!actionBar.some(t => spacing.test(t) && icons(t) >= 10)) fail('no image HUD on the action bar: ' + actionBar.slice(-1))
+  if (bossBar.length) fail('the HUDs opened a boss bar: ' + bossBar[0])
+  const imagesBefore = actionBar[actionBar.length - 1]
   cmd('nr stat Tester thirst set 4'); await sleep(2000)
-  if (bossBar.length <= barsBefore) fail('image HUD did not update after the stat changed')
+  if (actionBar[actionBar.length - 1] === imagesBefore) fail('image HUD did not update after the stat changed')
   bot.chat('/nr hud status off'); await sleep(2000)
   actionBar.length = 0; await sleep(2000)
   if (actionBar.some(t => t.includes('HP '))) fail('HUD stayed on after turning it off')
   console.log('HUDs shown, updated and toggled')
   cmd('papi parse Tester PAPI[%nexoraxen_shift_-8%][%nexo_nexo_smile%][%img_iasmile%][%iaplayerstat_thirst%]END')
   await sleep(2000)
+
+  // ItemsAdder triggers: over time with biome and sky light, food, the minimum and respawn
+  const energy = async () => {
+    const from = messages.length
+    bot.chat('/nr stat Tester energy get'); await sleep(700)
+    const reply = messages.slice(from).find(m => m.includes('energy = '))
+    if (!reply) fail('no reply for the energy stat')
+    return parseFloat(reply.split('= ')[1])
+  }
+  cmd('nr hud myitems:energy on Tester'); await sleep(1000)
+  const first = await energy(); await sleep(4000)
+  const drop = first - await energy()
+  // the plains rule takes 0.5 every 2 s; the dark-only rule would take 4 here if sky light were ignored
+  if (!(drop >= 0.5 && drop <= 2.5)) fail('over-time triggers changed energy by ' + drop)
+  console.log('biome and sky light triggers work')
+  cmd('effect give Tester minecraft:hunger 3 255'); await sleep(5000)
+  cmd('effect clear Tester minecraft:hunger'); await sleep(1500)
+  const hungry = await energy()
+  if (hungry !== 0) fail('food trigger left energy at ' + hungry)
+  if (Object.keys(bot.entity.effects).length === 0) fail('no potion effect at the minimum')
+  console.log('food trigger and the minimum effect work')
+  cmd('kill Tester'); await sleep(5000)
+  const revived = await energy()
+  if (!(revived >= 8)) fail('respawn trigger gave ' + revived)
+  actionBar.length = 0; await sleep(2000)
+  if (!actionBar.some(t => icons(t) >= 10)) fail('HUDs stopped after respawn')
+  console.log('respawn trigger works and HUDs continue')
 
   bot.chat('hello :nrsmile:')
   await sleep(2000)
